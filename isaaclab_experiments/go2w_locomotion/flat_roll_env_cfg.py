@@ -1,7 +1,7 @@
 """Unitree Go2W flat-terrain locomotion with a commanded base roll.
 
 Extends :class:`~.flat_env_cfg.Go2WFlatEnvCfg` with a base roll command that the policy
-must track while following velocity commands. The base height command is fixed at 0.4 m.
+must track while following velocity commands.
 """
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
