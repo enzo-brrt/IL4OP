@@ -31,7 +31,39 @@ import isaaclab_tasks  # noqa: F401
 import isaaclab_experiments  # noqa: F401  (registers the tasks)
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
+from utils.deploy import export_deploy_cfg
 from utils.evaluation import EpisodeStats
+
+
+def load_exported_policy(path: str):
+    """The TorchScript module at ``path``, or None if it is a training checkpoint instead."""
+    try:
+        return torch.jit.load(path, map_location="cpu").eval()
+    except RuntimeError:
+        return None
+
+
+def policy_input_size(module) -> int | None:
+    """How many observations an exported policy reads: the input of its first linear layer."""
+    for _, weight in module.named_parameters():
+        if weight.ndim == 2:
+            return int(weight.shape[1])
+    return None
+
+
+def load_runner_policy(env, agent_cfg, resume_path):
+    """Load a training checkpoint into its runner; returns the inference policy and the network."""
+    print(f"[INFO] Loading model checkpoint from: {resume_path}")
+    if agent_cfg.class_name == "OnPolicyRunner":
+        runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+    elif agent_cfg.class_name == "DistillationRunner":
+        runner = DistillationRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+    else:
+        raise ValueError(f"Unsupported runner class: {agent_cfg.class_name}")
+    runner.load(resume_path)
+    policy = runner.get_inference_policy(device=env.unwrapped.device)
+    policy_nn = runner.alg.policy if hasattr(runner.alg, "policy") else runner.alg.actor_critic
+    return policy, policy_nn
 
 
 @hydra_task_config(args_cli.task, args_cli.agent)
@@ -41,6 +73,16 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     if resume_path is None:
         return
     log_dir = os.path.dirname(resume_path)
+
+    # --checkpoint may also be an exported policy (exported/policy.pt), which is all a run imported
+    # from elsewhere may have: a TorchScript module rather than a training checkpoint, so it is run
+    # as it is instead of being loaded into a runner
+    exported = load_exported_policy(resume_path)
+    if exported is not None:
+        if args_cli.export:
+            raise SystemExit(f"{resume_path} is already an exported policy; --export needs a training checkpoint")
+        if os.path.basename(log_dir) == "exported":
+            log_dir = os.path.dirname(log_dir)
 
     # create isaac environment
     env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
@@ -64,19 +106,21 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     # wrap around environment for rsl-rl
     env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
 
-    # load the checkpoint
-    print(f"[INFO] Loading model checkpoint from: {resume_path}")
-    if agent_cfg.class_name == "OnPolicyRunner":
-        runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
-    elif agent_cfg.class_name == "DistillationRunner":
-        runner = DistillationRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
-    else:
-        raise ValueError(f"Unsupported runner class: {agent_cfg.class_name}")
-    runner.load(resume_path)
+    if exported is not None:
+        print(f"[INFO] Running the exported policy: {resume_path}")
+        exported = exported.to(env.unwrapped.device)
+        inputs = env.get_observations()["policy"].shape[-1]
+        expected = policy_input_size(exported)
+        if expected is not None and expected != inputs:
+            raise SystemExit(f"{resume_path} reads {expected} observations, but {args_cli.task} gives its policy "
+                             f"{inputs}: it was exported from another task")
 
-    # obtain the trained policy for inference
-    policy = runner.get_inference_policy(device=env.unwrapped.device)
-    policy_nn = runner.alg.policy if hasattr(runner.alg, "policy") else runner.alg.actor_critic
+        def policy(obs):
+            return exported(obs["policy"])
+
+        policy_nn = None
+    else:
+        policy, policy_nn = load_runner_policy(env, agent_cfg, resume_path)
 
     # export policy to onnx/jit
     if args_cli.export:
@@ -85,6 +129,10 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         export_policy_as_jit(policy_nn, normalizer=normalizer, path=export_model_dir, filename="policy.pt")
         export_policy_as_onnx(policy_nn, normalizer=normalizer, path=export_model_dir, filename="policy.onnx")
         print(f"[INFO] Policy exported to: {export_model_dir}")
+        # a run trained before deploy.yaml was written gets one; the run's own is never replaced
+        deploy = export_deploy_cfg(env.unwrapped, log_dir, overwrite=False)
+        if deploy:
+            print(f"[INFO] Deployment configuration: {deploy}")
 
     dt = env.unwrapped.step_dt
     stats = EpisodeStats(env.num_envs, env.unwrapped.device)
@@ -100,7 +148,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             actions = policy(obs)
             obs, rewards, dones, _ = env.step(actions)
             # reset recurrent states for episodes that have terminated
-            policy_nn.reset(dones)
+            if policy_nn is not None:
+                policy_nn.reset(dones)
         stats.update(rewards, dones)
         timestep += 1
 

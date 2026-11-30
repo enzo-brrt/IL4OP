@@ -57,7 +57,9 @@ class Controller:
         #: where the legs are brought before the one that is about to drive them takes
         #: over: a policy to its own nominal pose, which is the zero of its action and of
         #: its joint observation, and the gait to the pose it walks around
-        self.handover = {self.POLICY: "standing", self.WALK: "fix_stand"}
+        #: A robot whose deployment hands the policy the legs straight from the stand says so
+        #: (``policy_handover``), and the harness does what that deployment does
+        self.handover = {self.POLICY: sim.cfg.get("policy_handover", "standing"), self.WALK: "fix_stand"}
         self.legs = Legs(sim, self.poses["fix_stand"])
         self.gait = locomotion(self.legs)
         self.ik_pose = self.poses["fix_stand"].copy()   # warm start of the leg solver
@@ -193,6 +195,11 @@ class Controller:
             if self.sim.data.qpos[2] < cfg["fall_height"]:
                 self.state = self.DAMPING
                 return "the robot fell: motors released"
+            # the safety check of the deployment, where it has one: past this tilt it releases
+            # the motors, whether or not the robot would have caught itself
+            if "tilt_cutoff" in cfg and self.sim.tilt() > cfg["tilt_cutoff"]:
+                self.state = self.DAMPING
+                return f"the trunk tilted past {cfg['tilt_cutoff']:g} rad: motors released, as the deployment does"
         elif self.state == self.WALK:
             self.ik_pose = self.gait.cycle(self.sim, command, self.poses["fix_stand"], self.ik_pose)
             if self.sim.data.qpos[2] < cfg["fall_height"]:

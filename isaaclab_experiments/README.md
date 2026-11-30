@@ -21,6 +21,9 @@ work in exactly the same way, which is how the navigation policy is trained.
 
 Common options: `--headless`, `--num_envs`, `--max_iterations`, `--seed`; for the play scripts
 `--checkpoint` (otherwise the latest run of the task), `--max_steps`, `--video`, `--real_time`.
+`play_rsl_rl.py --checkpoint` also takes an exported `exported/policy.pt`, which is all a run
+imported from elsewhere may have (`logs/rsl_rl/b2_blind_policy`); it is then run as it is, and
+cannot be `--export`ed again.
 
 To continue a training run, `train_rsl_rl.py --resume --experiment_name <experiment> --load_run <run folder>
 --checkpoint 'model_<n>\.pt$'` loads the checkpoint with its optimizer and goes on counting from it;
@@ -67,8 +70,9 @@ what the planning environment feeds it.
 
 ## Legged locomotion
 
-Three task packages, all velocity-tracking on flat and rough terrain, trained with RSL-RL. Each
-one also registers a `-Play-v0` variant with fewer environments and no randomization.
+Four task packages, all velocity-tracking on flat and rough terrain, trained with RSL-RL. Each
+one also registers a `-Play-v0` variant with fewer environments (and, for the Go1 and Go2W, no
+randomization).
 
 ### Unitree Go1
 
@@ -169,12 +173,94 @@ The `Flat-Z` variant adds the `base_height` command to the observations and the
 `base_height_penalty`, `go2w_joint_mirror` and `wheel_position_penalty` rewards (see
 `go2w_locomotion/mdp/`).
 
+### Unitree B2
+
+`b2_locomotion/` is the blind velocity task of the B2 policy in `logs/rsl_rl/b2_blind_policy`, which
+was trained in [unitree_rl_lab](https://github.com/unitreerobotics/unitree_rl_lab): the same
+observation, action, rewards, randomization and PPO settings, ported from the run's own
+`params/velocity_env_cfg.py` and `params/env.yaml`. It needs robot_lab, like the Go2W tasks, for the
+robot's description.
+
+| Task | |
+|---|---|
+| `IL4OP-Velocity-Flat-Unitree-B2-v0` | flat floor: the task of the imported policy (experiment `unitree_b2_flat`) |
+| `IL4OP-Velocity-Rough-Unitree-B2-v0` | the same policy on blind rough ground (flat patches and 1 - 6 cm roughness) with the terrain curriculum (`unitree_b2_rough`) |
+
+The policy reads 45 numbers, all of them measured on the robot -- `base_ang_vel` x0.25,
+`projected_gravity`, the command, `joint_pos_rel`, `joint_vel_rel` x0.05 and the last action -- with
+the joints in the order of the SDK (FR, FL, RR, RL); it commands joint positions around the default
+pose (0.125 rad per unit at the hips, 0.25 elsewhere) through an ideal PD at kp 160, kd 5, at 50 Hz.
+
+What differs from the run, and why it does not change the policy:
+
+- **The robot** is spawned from robot_lab's B2 URDF instead of the USD of unitree_rl_lab, which is a
+  Git LFS file of Unitree's Hugging Face repository and not part of IL4OP. The USD is that URDF with
+  its fixed links merged, and the two agree on every body: 74.6 kg in all, 41.4 kg of it the merged
+  trunk (checked against the USD's physics layer). The actuators, the self-collision and the
+  solver iterations are unitree_rl_lab's, not robot_lab's (`b2_locomotion/robot.py`).
+- **Three reward terms** -- `base_height`, `feet_height`, `feet_slide` -- are named in the run's
+  `env.yaml` with their parameters, but are not in the published unitree_rl_lab. They have the
+  name and signature of robot_lab's terms of the same purpose and are copied from there
+  (`b2_locomotion/mdp/rewards.py`); `joint_mirror` and `stand_still` are unitree_rl_lab's.
+- **The height scanner** the blind task kept in its scene without reading it is gone. The run's
+  configuration file also holds a height-scan task and a teacher-student distillation; neither
+  trained this policy, and neither is ported.
+
+The imported policy, run in Isaac Lab on this task, stands at 0.512 m, holds its stance still at a
+zero command and walks at 1.00 m/s on a 1 m/s command; in tools/sim2sim it stands at 0.509 m and
+walks at 0.87 - 0.92 m/s (see the comparison in its README).
+
+#### Training for the real robot
+
+The two tasks above reproduce the imported policy and are kept as its baseline. To train a policy
+for the robot, use the **Deploy** tasks (`b2_locomotion/deploy_env_cfg.py`). They keep everything
+the robot runs -- the 45 observations and their scales, the action, the default pose, kp 160 / kd 5,
+50 Hz -- so the policy deploys with unitree_rl_lab's code and passes tools/sim2sim's check unchanged,
+and they train it against what the sim-to-sim study and the deployment code say the robot differs by:
+
+| | imported task | Deploy tasks |
+|---|---|---|
+| rotor inertia | none | 0.05 - 0.15 kg m² (MuJoCo: 0.1, from Unitree's model) |
+| action latency | none | 0 - 20 ms |
+| trunk mass / CoM height | +0 - 3 kg / ±1 cm | -5 - +10 kg / ±3 cm |
+| ground friction (static) | 0.8 - 1.0 | 0.4 - 1.2 |
+| joint friction | 0.01 | 0 - 0.02 |
+| pushes | ±0.5 m/s every 10 - 15 s | ±0.6 m/s every 8 - 12 s |
+| episode ends | a joint past 90% of its range | also a tilt past 1 rad (the deployment's cut-out) or the trunk on the ground |
+| standing commands | 2% | 10% |
+| knee over 90% of its 14 rad/s | -0.1 | -1.0 |
+| ride and foot heights | above z = 0 | above the feet on the ground, so they hold on slopes |
+| network | bare | observation normalization, folded into the exported policy |
+
+| Task | |
+|---|---|
+| `IL4OP-Velocity-Rough-Unitree-B2-Deploy-v0` | flat floor, 1 - 6 cm uneven ground and ramps up to 14°, with the curriculum (`unitree_b2_deploy_rough`) -- the one to train |
+| `IL4OP-Velocity-Flat-Unitree-B2-Deploy-v0` | the same on a flat floor (`unitree_b2_deploy_flat`) |
+
+Their `-Play-v0` twins drop every randomization, the noise, the pushes and the latency, and give each
+joint the 0.1 kg m² of the MuJoCo model, so `play_rsl_rl.py` on them shows what tools/sim2sim should
+show. On an RTX 5070 Ti the rough task runs at about 4 s an iteration with 4096 robots (7.3 GB), so the
+default 20000 iterations take about a day; `tools/slurm/submit.sh` offers both tasks and resumes them.
+
+```bash
+python isaaclab_experiments/train_rsl_rl.py --task IL4OP-Velocity-Rough-Unitree-B2-Deploy-v0 --headless
+python isaaclab_experiments/play_rsl_rl.py --task IL4OP-Velocity-Rough-Unitree-B2-Deploy-Play-v0 --export \
+    --checkpoint logs/rsl_rl/unitree_b2_deploy_rough/<run>/model_<n>.pt
+python tools/sim2sim/evaluate.py --robot b2 --policy logs/rsl_rl/unitree_b2_deploy_rough/<run>/exported/policy.onnx
+```
+
+Every run writes `params/deploy.yaml` (`utils/deploy.py`), the file unitree_rl_lab's deployment code
+reads on the robot beside `exported/policy.onnx`: gains, default pose, action scale and offset,
+observation terms and scales, all in the order of the SDK. tools/sim2sim checks the robot it
+simulates against the same file. `play_rsl_rl.py --export` writes one for a run that has none.
+
 ## Adding a task
 
 Put the package in this folder and register its tasks in its own `__init__.py`, then import it
 from [`__init__.py`](__init__.py) so that importing `isaaclab_experiments` registers it. Keep a
 dependency that is not part of this repository behind a `try/except ImportError`, as the Go2W
-tasks are, so a clone without it still works.
+and B2 tasks are, so a clone without it still works. A robot config with `joint_sdk_names` (see
+`b2_locomotion/robot.py`) makes every run of the task write the `deploy.yaml` the robot needs.
 
 ## Afterwards
 

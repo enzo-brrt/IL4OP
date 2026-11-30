@@ -34,7 +34,7 @@ Publicly available to foster research! :sparkles:
 ### Quick setup
 ```bash
 git clone git@github.com:mthalves/IL4OP.git && cd IL4OP
-./setup.sh                  # add --with-robot-lab to also enable the Go2W tasks
+./setup.sh                  # add --with-robot-lab to also enable the Go2W and B2 tasks
 conda activate IL4OP
 
 # First Isaac Sim launch on RTX 5090:
@@ -49,7 +49,7 @@ checking along the way that the packages land in a Python 3.11 environment. Usef
 
 | Flag | Effect |
 |---|---|
-| `--with-robot-lab` | also clone and install `robot_lab` for the Go2W tasks |
+| `--with-robot-lab` | also clone and install `robot_lab` for the Go2W and B2 tasks |
 | `--install-conda` | download and install Miniconda when conda is missing |
 | `--use-current-env` | install into the environment that is already active |
 | `--env NAME` | use another environment name (default: `IL4OP`) |
@@ -81,8 +81,8 @@ pip install -e .
 ```
 </details>
 
-### Go2W tasks (optional)
-The Unitree Go2W tasks build on [robot_lab](https://github.com/fan-ziqi/robot_lab), which is
+### Go2W and B2 tasks (optional)
+The Unitree Go2W and B2 tasks build on [robot_lab](https://github.com/fan-ziqi/robot_lab), which is
 not part of this repository:
 ```bash
 git clone --branch v2.3.2 https://github.com/fan-ziqi/robot_lab.git
@@ -143,7 +143,7 @@ python isaaclab_experiments/train_rsl_rl.py --task IL4OP-Velocity-Flat-Unitree-G
 | Not in the clone | Consequence |
 |---|---|
 | `logs/` | Training runs and checkpoints are ignored by git; copy them manually to evaluate or resume a policy |
-| `robot_lab/` | The Go2W tasks stay unavailable until it is installed (the scripts warn and continue) |
+| `robot_lab/` | The Go2W and B2 tasks stay unavailable until it is installed (the scripts warn and continue) |
 | `unitree_ros/`, `tools/sim2sim/models/` | The sim-to-sim scenes are built from the robot descriptions on first use, by `tools/sim2sim/build_models.py` |
 | `outputs/` | Hydra run directories, not needed |
 
@@ -240,14 +240,15 @@ work right after the installation.
 
 ### 5. (Optional) Train a locomotion policy:
 - The same scripts train the legged-locomotion tasks this repository adds for the **Unitree Go1** (plain,
-  and the ablation of two proposals that use a learned contact estimator) and the **Unitree Go2W** (including a commanded
-  base height). They are listed, with what each one changes, in
+  and the ablation of two proposals that use a learned contact estimator), the **Unitree Go2W** (including a commanded
+  base height) and the **Unitree B2** (the blind task of the B2 policy trained in unitree_rl_lab, which also writes
+  the `deploy.yaml` the robot runs it with). They are listed, with what each one changes, in
   **[isaaclab_experiments/README.md](isaaclab_experiments/README.md)**:
    ```bash
    python isaaclab_experiments/train_rsl_rl.py --task IL4OP-Velocity-Rough-Unitree-Go1-v0 --headless
    python isaaclab_experiments/play_rsl_rl.py  --task IL4OP-Velocity-Rough-Unitree-Go1-v0 --export
    ```
-- The Go2W tasks additionally need [robot_lab](https://github.com/fan-ziqi/robot_lab) (`v2.3.2`); without
+- The Go2W and B2 tasks additionally need [robot_lab](https://github.com/fan-ziqi/robot_lab) (`v2.3.2`); without
   it they are not registered and the scripts carry on without them.
 
 ### 6. (Optional) Validate a trained policy sim-to-sim:
@@ -262,6 +263,8 @@ work right after the installation.
    python tools/sim2sim/build_models.py          # URDFs -> MuJoCo scenes
    python tools/sim2sim/play.py --robot go1 --teleop \
        --policy logs/rsl_rl/unitree_go1_rough/<run>/exported/policy.pt
+   python tools/sim2sim/play.py --robot b2 --teleop \
+       --policy logs/rsl_rl/b2_blind_policy/exported/policy.onnx    # the file the robot runs
    ```
 - See **[tools/sim2sim/README.md](tools/sim2sim/README.md)** for the exported-policy requirement,
   the keyboard controls, and what the results do and do not tell you.
@@ -283,8 +286,9 @@ exist without it. Please respect the licence of each project and cite it alongsi
 |---|---|---|
 | [**Isaac Lab**](https://github.com/isaac-sim/IsaacLab) 2.3.2 (NVIDIA, ETH Zurich) | vendored in `IsaacLab/` and extended: the planning environments, the locomotion tasks and the training/play scripts are all built on its manager-based environments | BSD-3-Clause |
 | [**Isaac Sim**](https://developer.nvidia.com/isaac/sim) 5.1.0 (NVIDIA Omniverse) | the simulator and the renderer underneath Isaac Lab, installed from pip and covered by its own NVIDIA licence | NVIDIA Omniverse licence |
-| [**robot_lab**](https://github.com/fan-ziqi/robot_lab) 2.3.2 (Ziqi Fan) | the Go2W description and the wheeled-legged velocity task that `isaaclab_experiments/go2w_locomotion/` builds on | Apache-2.0 |
+| [**robot_lab**](https://github.com/fan-ziqi/robot_lab) 2.3.2 (Ziqi Fan) | the Go2W and B2 descriptions, the wheeled-legged velocity task that `isaaclab_experiments/go2w_locomotion/` builds on, and three reward terms of the B2 task | Apache-2.0 |
 | [**unitree_ros**](https://github.com/unitreerobotics/unitree_ros) (Unitree Robotics) | the Go1 description and the fixed-gain posture control that `tools/sim2sim/` reproduces | BSD-3-Clause |
+| [**unitree_rl_lab**](https://github.com/unitreerobotics/unitree_rl_lab) (Unitree Robotics) | the B2 velocity task, its robot configuration and two of its reward terms (`isaaclab_experiments/b2_locomotion/`), the `deploy.yaml` format, and the B2 deployment (gains, stand-up, safety cut-out) that `tools/sim2sim/` reproduces | Apache-2.0 |
 | [**MuJoCo**](https://github.com/google-deepmind/mujoco) (Google DeepMind) | the second simulator the policies are validated in | Apache-2.0 |
 | [**RSL-RL**](https://github.com/leggedrobotics/rsl_rl) (ETH Zurich) and [**skrl**](https://github.com/Toni-SM/skrl) (Antonio Serrano-Muñoz) | the PPO implementations the policies are trained with | BSD-3-Clause / MIT |
 

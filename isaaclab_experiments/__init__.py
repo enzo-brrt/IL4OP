@@ -15,3 +15,9 @@ try:
     from isaaclab_experiments import go2w_locomotion  # noqa: F401
 except ImportError as error:
     print(f"[WARN] Go2W tasks unavailable: {error}")
+
+# so do the B2 tasks, for the robot's description
+try:
+    from isaaclab_experiments import b2_locomotion  # noqa: F401
+except ImportError as error:
+    print(f"[WARN] B2 tasks unavailable: {error}")

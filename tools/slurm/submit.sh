@@ -232,7 +232,13 @@ title "6) Start from scratch or resume a run?"
 ask_menu "   training" "from scratch" "resume a run from one of its checkpoints"
 if [ "$MENU_CHOICE" = "2" ]; then
     # a Go1 run only fits the variant and the terrain it was made for: the network has to match
-    WANT_CEP="-"; WANT_CCR="-"; WANT_TERRAIN="-"
+    WANT_CEP="-"; WANT_CCR="-"; WANT_TERRAIN="-"; WANT_EXPERIMENT="-"
+    # a B2 run fits the terrain of its task, which is its experiment folder
+    if [[ "$TASK" == *Unitree-B2* ]]; then
+        WANT_EXPERIMENT=unitree_b2
+        [[ "$TASK" == *-Deploy-* ]] && WANT_EXPERIMENT+=_deploy
+        if [[ "$TASK" == *-Rough-* ]]; then WANT_EXPERIMENT+=_rough; else WANT_EXPERIMENT+=_flat; fi
+    fi
     if [[ "$TASK" == *Unitree-Go1* ]]; then
         WANT_CEP=false; WANT_CCR=false; WANT_TERRAIN=flat
         [[ "$TASK" == *-CEP-* || "$TASK" == *-ContactFramework-* ]] && WANT_CEP=true
@@ -244,6 +250,7 @@ if [ "$MENU_CHOICE" = "2" ]; then
         if [ "$WANT_CEP" != "-" ]; then
             [ "$cep" = "$WANT_CEP" ] && [ "$ccr" = "$WANT_CCR" ] && [ "$terrain" = "$WANT_TERRAIN" ] || continue
         fi
+        [ "$WANT_EXPERIMENT" = "-" ] || [ "$experiment" = "$WANT_EXPERIMENT" ] || continue
         R_PATH+=("$path"); R_LAST+=("$last"); R_AIR+=("$air"); R_CCR+=("$ccr_weight"); R_SEED+=("$seed"); R_NAME+=("$run_name")
         R_LABEL+=("${path#logs/rsl_rl/}   (iteration $last, seed $seed)")
     done < <("$ENV_PYTHON" tools/slurm/run_info.py logs/rsl_rl)
@@ -259,7 +266,7 @@ if [ "$MENU_CHOICE" = "2" ]; then
         RESUME_ITER="$(ask_text "   checkpoint iteration (empty = the last, ${R_LAST[$PICK]})" "")"
         [ -n "$RESUME_ITER" ] || RESUME_ITER="${R_LAST[$PICK]}"
         [[ "$RESUME_ITER" =~ ^[0-9]+$ ]] && [ -f "$RESUME_PATH/model_$RESUME_ITER.pt" ] && break
-        warn "there is no model_$RESUME_ITER.pt in $RESUME_PATH (checkpoints are saved every 50 iterations)"
+        warn "there is no model_$RESUME_ITER.pt in $RESUME_PATH (a run saves one every save_interval iterations: 50 for the Go1, 100 for the B2)"
     done
     DEF_MAX_ITERATIONS="$(ask_valid "   MORE iterations to train after it" "10000" '^[1-9][0-9]*$' "a whole number above zero")"
     # the run continues with the settings it was trained with, or the reward would change midway

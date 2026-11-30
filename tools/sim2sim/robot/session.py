@@ -8,6 +8,21 @@ from .controller import Controller
 from .keyboard import Console, TerminalKeys
 from .teleop import HELP, Teleop
 
+def follow(viewer, sim: "Sim2Sim"):
+    """Point the viewer's camera at the trunk and keep it there as the robot walks away.
+
+    The mouse still turns and zooms it; choosing Free in the viewer's camera menu lets it go.
+    """
+    import mujoco
+
+    with viewer.lock():
+        viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+        viewer.cam.trackbodyid = sim.base_id
+        viewer.cam.distance = 3.0 * sim.model.stat.extent
+        viewer.cam.azimuth = 135.0
+        viewer.cam.elevation = -20.0
+
+
 def teleoperate(sim: "Sim2Sim", height: float, mode: str = "sticky", keys: str = "terminal",
                 speed: float = 1.0):
     import mujoco.viewer
@@ -33,6 +48,7 @@ def teleoperate(sim: "Sim2Sim", height: float, mode: str = "sticky", keys: str =
     console = Console()
     callback = teleop.key_callback if keys == "viewer" else None
     with terminal, mujoco.viewer.launch_passive(sim.model, sim.data, key_callback=callback) as viewer:
+        follow(viewer, sim)
         next_frame = time.time()
         last_banner = 0.0
         while viewer.is_running() and not teleop.stop:

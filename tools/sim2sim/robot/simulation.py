@@ -9,12 +9,36 @@ import mujoco
 import numpy as np
 import torch
 
+from . import deploy
 from .contact import ContactNet
 from .specs import ROBOTS
 
+
+class OnnxPolicy:
+    """An exported ``policy.onnx``, called like the TorchScript policy: a (1, n) tensor in and out."""
+
+    def __init__(self, path: Path):
+        try:
+            import onnxruntime
+        except ImportError:
+            raise SystemExit("running an .onnx policy needs onnxruntime (pip install onnxruntime), "
+                             "or pass the policy.pt exported beside it") from None
+        self.session = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        self.input = self.session.get_inputs()[0]
+        size = self.input.shape[-1]
+        if not isinstance(size, int):
+            raise SystemExit(f"{path} does not say how many inputs it reads; pass --obs_dim")
+        self.input_size = size
+
+    def __call__(self, obs: torch.Tensor) -> torch.Tensor:
+        out = self.session.run(None, {self.input.name: obs.numpy().astype(np.float32)})[0]
+        return torch.from_numpy(out)
+
+
 class Sim2Sim:
     def __init__(self, robot: str, policy_path: Path | None, obs_dim: int | None = None,
-                 nominal: str = "current", joint_damping: float | None = None):
+                 nominal: str = "current", joint_damping: float | None = None, deploy_check: bool = True):
+        self.robot = robot
         self.cfg = ROBOTS[robot]
         self.model = mujoco.MjModel.from_xml_path(str(self.cfg["scene"]))
         self.data = mujoco.MjData(self.model)
@@ -60,6 +84,10 @@ class Sim2Sim:
         self.kd = per_joint(self.cfg["kd"])
         self.stand_kp = per_joint(self.cfg["stand_kp"])
         self.stand_kd = per_joint(self.cfg["stand_kd"])
+        # the gains the walking of state 6 holds the legs with: those of the stand, unless the
+        # robot is too heavy for them to carry it on two legs (``walk_kp``, ``walk_kd``)
+        self.walk_kp = per_joint(self.cfg.get("walk_kp", self.cfg["stand_kp"]))
+        self.walk_kd = per_joint(self.cfg.get("walk_kd", self.cfg["stand_kd"]))
         self.damping_kd = per_joint(self.cfg["damping_kd"])
         self.rest_kp = per_joint(self.cfg["rest_kp"])
         self.rest_kd = per_joint(self.cfg["rest_kd"])
@@ -80,8 +108,19 @@ class Sim2Sim:
         self.latency_steps = 0
         self._target = None
         self.torque_limit = self.model.actuator_ctrlrange[self.act_idx, 1]
+        # the joint speed each motor is rated for, where the robot's description gives one
+        limits = self.cfg.get("velocity_limits")
+        self.velocity_limit = per_joint(limits) if limits else np.full(len(names), np.nan)
+
+        # the deploy.yaml exported with the policy, where there is one, is the robot: hold the
+        # simulated one against it
+        self.deploy_file = deploy.check(self, policy_path) if policy_path is not None and deploy_check else None
 
     def _load_policy(self, policy_path: Path):
+        if Path(policy_path).suffix == ".onnx":
+            # the file the robot itself runs (unitree_rl_lab's deploy loads exported/policy.onnx)
+            self.policy = OnnxPolicy(policy_path)
+            return
         try:
             self.policy = torch.jit.load(str(policy_path)).eval()
         except RuntimeError as error:
@@ -113,6 +152,8 @@ class Sim2Sim:
 
     def _policy_inputs(self) -> int:
         """Size of the observation the loaded policy reads: the input of its first layer."""
+        if isinstance(self.policy, OnnxPolicy):
+            return self.policy.input_size
         for _, weight in self.policy.named_parameters():
             if weight.ndim == 2:
                 return int(weight.shape[1])
@@ -188,6 +229,11 @@ class Sim2Sim:
         """Drive the joints to a fixed pose, as the stand-up controller of the robot does."""
         for _ in range(self.cfg["decimation"]):
             self.drive(target, kp, kd)
+
+    def tilt(self) -> float:
+        """Angle between the trunk's vertical and the world's, in radians: Isaac Lab's bad_orientation."""
+        gravity_b = self.base_rotation().T @ np.array([0.0, 0.0, -1.0])
+        return float(math.acos(np.clip(-gravity_b[2], -1.0, 1.0)))
 
     def attitude(self) -> tuple[float, float]:
         """Roll and pitch of the trunk, which is what an IMU gives the controller."""

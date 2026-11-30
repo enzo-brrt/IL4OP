@@ -84,6 +84,11 @@ class Trot(Locomotion):
 
     def __init__(self, legs, stance: dict[str, np.ndarray] | None = None):
         super().__init__(legs)
+        # the numbers above are the Go1's; a bigger robot steps slower and higher (``trot``)
+        for name, value in legs.sim.cfg.get("trot", {}).items():
+            if not hasattr(Trot, name):
+                raise KeyError(f"'trot' of {legs.sim.cfg['scene'].name}: the trot has no '{name}'")
+            setattr(self, name, value)
         self.nominal = {leg: foot.copy() for leg, foot in (stance or legs.stance).items()}
         self.reset()
 
@@ -162,7 +167,7 @@ class Trot(Locomotion):
             pose = stand.copy()
             for index in self.legs.joints.values():
                 pose[index] = solved[index]
-            sim.drive(pose, sim.stand_kp, sim.stand_kd)
+            sim.drive(pose, sim.walk_kp, sim.walk_kd)
         return pose
 
 
@@ -210,8 +215,8 @@ class WheelDrive(Locomotion):
             velocity_error = speed - sim.data.qvel[sim.qvel_idx]
             # the legs are held in place, the wheels are asked for a speed
             torque = np.where(sim.is_wheel,
-                              sim.stand_kd * velocity_error,
-                              sim.stand_kp * error - sim.stand_kd * sim.data.qvel[sim.qvel_idx])
+                              sim.walk_kd * velocity_error,
+                              sim.walk_kp * error - sim.walk_kd * sim.data.qvel[sim.qvel_idx])
             sim.data.ctrl[sim.act_idx] = sim._saturate(torque)
             mujoco.mj_step(sim.model, sim.data)
         return stand
