@@ -43,6 +43,7 @@ from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR, ISAACLAB_NUCLEUS_DIR
 from isaaclab.utils.noise import AdditiveUniformNoiseCfg as Unoise
 
 import isaaclab_experiments.b2_locomotion.mdp as mdp
+from isaaclab_experiments.paths import TERRAIN_CACHE_DIR
 from isaaclab_experiments.b2_locomotion.robot import SDK_JOINT_NAMES, UNITREE_B2_CFG
 
 #: the joints in the order the policy reads and writes them
@@ -61,6 +62,7 @@ BLIND_ROUGH_TERRAIN_CFG = terrain_gen.TerrainGeneratorCfg(
     slope_threshold=0.75,
     difficulty_range=(0.0, 1.0),
     use_cache=True,
+    cache_dir=TERRAIN_CACHE_DIR,   # not the shared /tmp/isaaclab/terrains
     curriculum=True,
     sub_terrains={
         "flat": terrain_gen.MeshPlaneTerrainCfg(proportion=0.1),

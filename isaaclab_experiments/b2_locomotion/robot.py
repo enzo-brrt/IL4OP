@@ -20,6 +20,8 @@ from isaaclab.utils import configclass
 
 from robot_lab.assets.unitree import UNITREE_B2_CFG as ROBOT_LAB_B2_CFG
 
+from isaaclab_experiments.paths import converted_usd_dir
+
 #: The motors in the order of the SDK (LowCmd / LowState), leg by leg. The policy reads and
 #: writes its joints in this order, so the robot needs no reordering between the two.
 SDK_JOINT_NAMES = [
@@ -43,6 +45,9 @@ class UnitreeArticulationCfg(ArticulationCfg):
 
 UNITREE_B2_CFG = UnitreeArticulationCfg(
     spawn=ROBOT_LAB_B2_CFG.spawn.replace(
+        # Isaac Lab would convert the URDF into /tmp/IsaacLab, which on a shared node belongs to
+        # whoever converted a robot there first (see isaaclab_experiments/paths.py)
+        usd_dir=converted_usd_dir("b2"),
         activate_contact_sensors=True,
         rigid_props=sim_utils.RigidBodyPropertiesCfg(
             disable_gravity=False,

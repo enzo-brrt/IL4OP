@@ -12,9 +12,32 @@ import platform
 from isaaclab.app import AppLauncher
 
 import logging
+import getpass
+import tempfile
 
 # local imports
 from .cli_args import add_rsl_rl_args, update_rsl_rl_cfg
+
+
+def use_private_tmpdir():
+    """Make the temporary directory one of the user's own: ``<tmp>/il4op-<user>``.
+
+    Isaac Lab opens its log file in ``<tmp>/isaaclab/logs`` as soon as the app is launched, and on a
+    machine several people use that folder belongs to whoever made it first: everyone else's run
+    stops with "Permission denied". tools/slurm/train.sbatch sets the same directory for its jobs.
+    """
+    try:
+        user = getpass.getuser()
+    except Exception:
+        user = str(os.getuid())
+    base = tempfile.gettempdir()
+    private = base if os.path.basename(base) == f"il4op-{user}" else os.path.join(base, f"il4op-{user}")
+    os.makedirs(private, exist_ok=True)
+    os.environ["TMPDIR"] = private
+    tempfile.tempdir = private
+
+
+use_private_tmpdir()
 
 
 def str2bool(value):

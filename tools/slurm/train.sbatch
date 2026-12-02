@@ -76,6 +76,14 @@ echo
 # stream the output into the log instead of buffering it
 export PYTHONUNBUFFERED=1
 
+# Isaac Lab writes its log file under the temporary directory, and a folder in a node's /tmp
+# belongs to the first user who made it: everyone after them gets "Permission denied". Give the
+# job a temporary directory of the user's own (the converted robots and the terrain cache of the
+# IL4OP tasks go there too, see isaaclab_experiments/paths.py)
+export TMPDIR="${TMPDIR:-/tmp}/il4op-${USER:-$(id -u)}"
+mkdir -p "$TMPDIR"
+echo "tmpdir    : $TMPDIR"
+
 # the first Isaac Sim start of a node writes its shader and asset caches under $HOME
 # and can take 10-20 minutes without printing anything
 set +e

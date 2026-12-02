@@ -19,6 +19,11 @@ work in exactly the same way, which is how the navigation policy is trained.
 | `planning.py` | run one planning experiment in the Anymal-C planning environment |
 | `run_planning_experiments.py` | a batch of planning experiments with screen recording |
 
+The scripts keep their scratch files -- Isaac Lab's log, the robots converted from URDF (B2, Go2W),
+the terrain cache -- in `<tmp>/il4op-<user>`, not in the `/tmp/IsaacLab` and `/tmp/isaaclab` that
+Isaac Lab uses by default: on a machine several people share, those belong to whoever made them first,
+and anyone else's run stops with "Permission denied" (`paths.py`, `utils/launcher.py`).
+
 Common options: `--headless`, `--num_envs`, `--max_iterations`, `--seed`; for the play scripts
 `--checkpoint` (otherwise the latest run of the task), `--max_steps`, `--video`, `--real_time`.
 `play_rsl_rl.py --checkpoint` also takes an exported `exported/policy.pt`, which is all a run
