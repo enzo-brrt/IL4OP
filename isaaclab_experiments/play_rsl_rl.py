@@ -29,6 +29,8 @@ from isaaclab_rl.rsl_rl import RslRlBaseRunnerCfg, RslRlVecEnvWrapper, export_po
 
 import isaaclab_tasks  # noqa: F401
 import isaaclab_experiments  # noqa: F401  (registers the tasks)
+
+isaaclab_experiments.require_task(args_cli.task)
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
 from utils.deploy import export_deploy_cfg

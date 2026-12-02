@@ -223,6 +223,32 @@ if ! "$ENV_PYTHON" -c \
 fi
 echo "   ok"
 
+# The Go2W and B2 tasks need robot_lab, which is not part of the repository. Without it they are
+# not registered, and the job would only fail on the node, with gymnasium saying the task does not
+# exist. -I keeps the empty robot_lab/ folder of the repository from passing for the package.
+if [[ "$TASK" == *Unitree-Go2W* || "$TASK" == *Unitree-B2* ]]; then
+    echo "   checking that '$CONDA_ENV' has robot_lab, which $TASK needs..."
+    ROBOT_LAB_MISSING="$(cd / && "$ENV_PYTHON" -I -c '
+import importlib.util, os, sys
+spec = importlib.util.find_spec("robot_lab")
+if spec is None or spec.origin is None:
+    print("robot_lab is not installed"); sys.exit()
+if "B2" in sys.argv[1]:
+    urdf = os.path.join(os.path.dirname(os.path.dirname(spec.origin)), "data", "Robots", "unitree",
+                        "b2_description", "urdf", "b2_description.urdf")
+    if not os.path.isfile(urdf):
+        print(f"robot_lab has no B2 description at {urdf}")
+' "$TASK" 2>&1)" || ROBOT_LAB_MISSING="could not ask $ENV_PYTHON"
+    [ -z "$ROBOT_LAB_MISSING" ] || die "$ROBOT_LAB_MISSING, so $TASK is not registered in '$CONDA_ENV'.
+
+  Install it from the repository root ($REPO_ROOT):
+      ./setup.sh --with-robot-lab --use-current-env     (with '$CONDA_ENV' active)
+  or by hand:
+      git clone --branch v2.3.2 https://github.com/fan-ziqi/robot_lab.git
+      $ENV_PYTHON -m pip install -e robot_lab/source/robot_lab --no-deps --config-settings editable_mode=compat"
+    echo "   ok"
+fi
+
 # ----------------------------------------------------- 6. from scratch, or resume
 SEED=""; VIDEO=0; EXTRA=""
 OVERRIDES=(); RUN_PARTS=()

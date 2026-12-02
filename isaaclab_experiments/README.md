@@ -179,7 +179,10 @@ The `Flat-Z` variant adds the `base_height` command to the observations and the
 was trained in [unitree_rl_lab](https://github.com/unitreerobotics/unitree_rl_lab): the same
 observation, action, rewards, randomization and PPO settings, ported from the run's own
 `params/velocity_env_cfg.py` and `params/env.yaml`. It needs robot_lab, like the Go2W tasks, for the
-robot's description.
+robot's description -- in every checkout and environment that trains it, the cluster's included
+(`./setup.sh --with-robot-lab`): robot_lab is not part of the repository, so a fresh clone has
+none, the B2 tasks are not registered, and the scripts stop saying so. `tools/slurm/submit.sh`
+checks for it before it submits a Go2W or B2 job.
 
 | Task | |
 |---|---|
