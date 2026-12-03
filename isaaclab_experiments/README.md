@@ -215,8 +215,8 @@ What differs from the run, and why it does not change the policy:
   trained this policy, and neither is ported.
 
 The imported policy, run in Isaac Lab on this task, stands at 0.512 m, holds its stance still at a
-zero command and walks at 1.00 m/s on a 1 m/s command; in tools/sim2sim it stands at 0.509 m and
-walks at 0.87 - 0.92 m/s (see the comparison in its README).
+zero command and walks at 1.00 m/s on a 1 m/s command; in tools/sim2sim it stands at 0.513 m and
+walks at 0.89 - 0.95 m/s (see the comparison in its README).
 
 #### Training for the real robot
 
@@ -237,6 +237,8 @@ and they train it against what the sim-to-sim study and the deployment code say 
 | episode ends | a joint past 90% of its range | also a tilt past 1 rad (the deployment's cut-out) or the trunk on the ground |
 | standing commands | 2% | 10% |
 | knee over 90% of its 14 rad/s | -0.1 | -1.0 |
+| `feet_slide` | robot_lab's: a foot's speed relative to the trunk, which for a planted foot is the walking speed | `feet_slip`: the foot's own speed over the ground where it touches it |
+| velocity tracking std | 0.5 m/s, 0.5 rad/s | 0.35, 0.35 |
 | ride and foot heights | above z = 0 | above the feet on the ground, so they hold on slopes |
 | network | bare | observation normalization, folded into the exported policy |
 
@@ -244,6 +246,28 @@ and they train it against what the sim-to-sim study and the deployment code say 
 |---|---|
 | `IL4OP-Velocity-Rough-Unitree-B2-Deploy-v0` | flat floor, 1 - 6 cm uneven ground and ramps up to 14°, with the curriculum (`unitree_b2_deploy_rough`) -- the one to train |
 | `IL4OP-Velocity-Flat-Unitree-B2-Deploy-v0` | the same on a flat floor (`unitree_b2_deploy_flat`) |
+
+**Slow commands.** On the robot the joystick is the command -- the stick's deflection times 1 m/s,
+with a dead zone of 1% -- so every start and stop passes through the slow ones. The first run of
+these tasks (`logs/B2_deploy`, before the last two rows of the table) would not walk below about
+0.25 m/s nor turn below 0.3 rad/s: it stood, or stepped in place with its feet sliding, in Isaac Lab
+and in MuJoCo alike (`evaluate.py --detail`: `fwd0.25`). Its rewards hardly asked it to. Per second,
+in Isaac Lab:
+
+| at 0.25 m/s | standing or stepping in place (that run) | walking (the imported policy) |
+|---|---|---|
+| tracking, std 0.5 | 0.84 | 0.99 |
+| robot_lab's `feet_slide` | -0.06 | -0.14 |
+| all the Deploy rewards | 1.14 | 1.20 |
+| all, with `feet_slip` and std 0.35 | 1.05 | 1.32 |
+
+robot_lab's `feet_slide` charges a planted foot the walking speed, so it taxes walking and does not
+see a slip; with the tracking as lenient as std 0.5, standing still on a slow command lost almost
+nothing, and the run settled there. `feet_slip` charges what actually slides (0.01 - 0.02 a second
+here), and std 0.35 makes standing still at 0.25 m/s cost 0.40 a second instead of 0.22: walking
+gains 0.27 a second over standing instead of 0.06. Which of the other differences tipped
+that run, and not the imported one, into standing is not isolated; check a new run with
+`evaluate.py --robot b2 --detail` (`fwd0.25`, `yaw0.3`) before the robot.
 
 Their `-Play-v0` twins drop every randomization, the noise, the pushes and the latency, and give each
 joint the 0.1 kg m² of the MuJoCo model, so `play_rsl_rl.py` on them shows what tools/sim2sim should

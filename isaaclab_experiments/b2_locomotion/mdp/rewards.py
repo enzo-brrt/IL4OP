@@ -9,7 +9,7 @@ purpose -- ``base_height`` is robot_lab's ``base_height_l2``, down to the option
 the run's configuration left commented out -- and are copied from robot_lab 2.3.2 here.
 ``joint_mirror`` and ``stand_still`` are unitree_rl_lab's own.
 
-The last two terms are IL4OP's, for the deploy tasks (``deploy_env_cfg.py``).
+The last three terms are IL4OP's, for the deploy tasks (``deploy_env_cfg.py``).
 """
 
 from __future__ import annotations
@@ -174,3 +174,30 @@ def feet_clearance_above_stance(
     reward = torch.sum(error * moving, dim=1) * any_down
     reward *= torch.linalg.norm(env.command_manager.get_command(command_name), dim=1) > 0.1
     return reward * _upright(env)
+
+
+def feet_slip(
+    env: ManagerBasedRLEnv,
+    sensor_cfg: SceneEntityCfg,
+    asset_cfg: SceneEntityCfg,
+    foot_radius: float = 0.032,
+    threshold: float = 1.0,
+) -> torch.Tensor:
+    """Speed over the ground of the feet that are on it: how fast they slip.
+
+    robot_lab's ``feet_slide`` (above) takes a foot's velocity relative to the trunk, which for a
+    foot planted on the ground is the trunk's own: it charges for walking, 0.2 a second for every
+    m/s on the B2, and nothing for a foot that slides along with the trunk. Here it is the velocity
+    of the point of the foot that touches the ground, under the centre of its ball, so that a foot
+    rolling as the leg swings over it does not count either; and only feet pressed on the ground
+    now, not in the last physics steps, so that a foot lifting off does not count its swing.
+
+    ``asset_cfg.body_names`` and ``sensor_cfg.body_names`` must list the same feet, in the same order.
+    """
+    sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]
+    down = sensor.data.net_forces_w[:, sensor_cfg.body_ids, :].norm(dim=-1) > threshold
+    asset: Articulation = env.scene[asset_cfg.name]
+    spin = asset.data.body_ang_vel_w[:, asset_cfg.body_ids]
+    below = torch.tensor([0.0, 0.0, -foot_radius], device=env.device).expand_as(spin)
+    point = asset.data.body_lin_vel_w[:, asset_cfg.body_ids] + torch.cross(spin, below, dim=-1)
+    return torch.sum(torch.linalg.norm(point[..., :2], dim=-1) * down, dim=1) * _upright(env)

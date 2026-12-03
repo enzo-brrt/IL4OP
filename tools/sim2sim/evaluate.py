@@ -3,8 +3,8 @@
     python tools/sim2sim/evaluate.py --policy <run>/exported/policy.pt
     python tools/sim2sim/evaluate.py --robot b2 --policy logs/rsl_rl/b2_blind_policy/exported/policy.pt
 
-Every condition runs the same commands -- standing, forwards, sideways, turning and a mix -- on a
-flat floor and reports the worst case over them, so that policies, and variants of one policy, are
+Every condition runs the same commands -- standing, slow and fast forwards, sideways, turning and a
+mix -- on a flat floor and reports the worst case over them, so that policies, and variants of one policy, are
 compared on the same numbers. The conditions are the ones a real robot differs from the model by.
 
 Go1:
@@ -22,6 +22,8 @@ B2 (a unitree_rl_lab policy, trained on an ideal PD and run on one by the robot)
   trained    without that rotor inertia, as the USD of the training has none; compare against the
              numbers of Isaac Lab in this one
   unitree    + 1 N m s/rad of joint damping, the rest of Unitree's MuJoCo model of the B2
+  soft       on MuJoCo's default contact, a floor that gives way over 20 ms instead of 5 (5 mm under
+             the B2, whose walking feet slip 1.4 - 2.4 times as fast on it): softer ground than a lab's
   heavy      nominal, with 5 kg more on the trunk (training: 0 - 3 kg)
   slippery   nominal, on a floor with a friction coefficient of 0.4
   offset     nominal, with encoders whose zero is 0.03 rad off the model's, a sign per joint
@@ -43,6 +45,10 @@ from robot import Sim2Sim
 
 COMMANDS = {
     "stand": (0.0, 0.0, 0.0),
+    # slow commands, which a joystick gives as often as fast ones: a policy that will not step for
+    # them, or steps in place without getting anywhere, shows it here (|dv| close to the command)
+    "fwd0.25": (0.25, 0.0, 0.0),
+    "yaw0.3": (0.0, 0.0, 0.3),
     "fwd0.5": (0.5, 0.0, 0.0),
     "fwd1.0": (1.0, 0.0, 0.0),
     "back0.5": (-0.5, 0.0, 0.0),
@@ -65,6 +71,7 @@ CONDITIONS = {
         "nominal": dict(),
         "trained": dict(armature=0.0),
         "unitree": dict(damping=1.0),
+        "soft": dict(floor_solref=0.02),
         "heavy": dict(extra_mass=5.0),
         "slippery": dict(friction=0.4),
         "offset": dict(offset=0.03),
@@ -74,7 +81,7 @@ CONDITIONS = {
 
 
 def run(robot, policy, obs_dim, nominal, command, duration, damping=0.0, extra_mass=0.0, friction=None,
-        offset=0.0, latency_ms=0, armature=None, seed=0):
+        offset=0.0, latency_ms=0, armature=None, floor_solref=None, seed=0):
     """One rollout. Returns the numbers that describe it."""
     sim = Sim2Sim(robot, policy, obs_dim, nominal, joint_damping=damping, deploy_check=False)  # checked once in main
     if armature is not None:
@@ -83,6 +90,8 @@ def run(robot, policy, obs_dim, nominal, command, duration, damping=0.0, extra_m
         sim.model.body_mass[mujoco.mj_name2id(sim.model, mujoco.mjtObj.mjOBJ_BODY, sim.cfg["base_body"])] += extra_mass
     if friction is not None:
         sim.model.geom_friction[:, 0] = friction
+    if floor_solref is not None:
+        sim.model.geom_solref[mujoco.mj_name2id(sim.model, mujoco.mjtObj.mjOBJ_GEOM, "floor")] = (floor_solref, 1.0)
     if offset:
         sim.joint_bias = offset * np.random.default_rng(seed).choice([-1.0, 1.0], size=len(sim.joint_bias))
     sim.latency_steps = latency_ms

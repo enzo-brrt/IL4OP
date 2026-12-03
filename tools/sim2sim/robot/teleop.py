@@ -108,7 +108,8 @@ class Teleop:
                 index = {"vx": 0, "vy": 1, "wz": 2}[axis]
                 limit = self.limits[index]
                 self.command[index] = float(np.clip(
-                    self.command[index] + sign * self.STEP[axis], -limit, limit))
+                    # one press is one step: the key map gives the direction, not the size
+                    self.command[index] + math.copysign(self.STEP[axis], sign), -limit, limit))
             else:
                 self.press({"vx": 0, "vy": 1, "wz": 2}[axis], sign)
         else:

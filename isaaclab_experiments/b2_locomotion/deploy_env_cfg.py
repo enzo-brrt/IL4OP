@@ -21,6 +21,8 @@ pushes                         +-0.5 m/s every 10 - 15 s                       +
 ends an episode                a joint past 90% of its range                   that, a tilt past 1 rad, a trunk on the ground
 standing commands              2% of the robots                                10%
 knee speed (14 rad/s rated)    -0.1 above 90%                                  -1.0 above 90%
+feet_slide                     foot speed relative to the trunk                the foot's slip on the ground
+velocity tracking (std)        0.5 m/s, 0.5 rad/s                              0.35, 0.35
 ground                         flat                                            flat, or blind rough + slopes (curriculum)
 ride and foot heights          above z = 0                                     above the feet on the ground
 policy network                 bare                                            observation normalization (exported in)
@@ -36,6 +38,15 @@ policy network                 bare                                            o
   to Passive), so training stops there too, and the policy is punished for getting there.
 - **Mass**: the URDF says 74.6 kg; a B2 with its battery and whatever it carries may be lighter or
   heavier than that, so the range covers both.
+- **Slow commands**: on the robot the joystick is the command, so every start and stop passes
+  through the slow ones. The first run of this task (``logs/B2_deploy``) would not walk below
+  0.25 m/s, nor turn below 0.3 rad/s: it stood, or stepped in place with its feet sliding, in Isaac
+  Lab as in MuJoCo. The rewards hardly asked it to. ``feet_slide`` -- robot_lab's term, which the
+  port of the imported task had to stand in for unitree_rl_lab's -- measures a foot against the
+  trunk, so a planted foot is charged the walking speed: walking at 0.25 m/s cost 0.14 a second of
+  it, while standing still cost 0.22 a second of tracking at a std of 0.5 (Deploy rewards, Isaac
+  Lab). Here the feet are charged for slipping, which is what the term is meant for, and the
+  tracking is sharper, so that standing still at 0.25 m/s costs 0.40 a second instead.
 """
 
 from __future__ import annotations
@@ -168,6 +179,14 @@ class UnitreeB2DeployFlatEnvCfg(UnitreeB2FlatEnvCfg):
         )
         # keep the knee well under the 14 rad/s it is rated for: past it the real motor has no torque
         self.rewards.dof_vel_limits.weight = -1.0
+        # charge the feet for slipping, not the robot for walking (see the module docstring), and make
+        # a slow command worth following, which the joystick gives at every start and stop
+        self.rewards.feet_slide = None
+        self.rewards.feet_slip = RewTerm(
+            func=mdp.feet_slip, weight=-0.2, params={"asset_cfg": feet_asset, "sensor_cfg": feet_sensor}
+        )
+        self.rewards.track_lin_vel_xy.params["std"] = 0.35
+        self.rewards.track_ang_vel_z.params["std"] = 0.35
 
         # -- terminations: where the deployment gives up, and a trunk on the ground
         self.terminations.bad_orientation = DoneTerm(func=mdp.bad_orientation, params={"limit_angle": 1.0})

@@ -102,6 +102,12 @@ ROBOTS = {
         # rubber foot nor PhysX does. Elliptic cones with a high impratio make it stick (0.4 mm/s).
         # The Go1, at a sixth of the weight, creeps 4 mm/s and keeps the default
         "option": {"cone": "elliptic", "impratio": "100"},
+        # MuJoCo's default contact gives way over 20 ms, which under 75 kg is a floor that sinks
+        # 5 mm and lets a loaded foot slide: walking, the B2's feet slipped at 27-40 mm/s where
+        # PhysX's rigid contact has 11-22, and its sidestep at 0.3 m/s did not start. A hard floor
+        # gives way over 5 ms, which brings both to Isaac Lab's (evaluate.py keeps the soft floor
+        # as a condition). The floor takes precedence, so the feet keep its friction
+        "floor": {"solref": "0.005 1", "priority": "1"},
     },
 }
 
@@ -138,7 +144,7 @@ def clean_urdf(path: Path, package_prefix: str) -> str:
 
 
 def to_scene(mjcf: str, base_height: float, effort_limit: float, armatures: dict[str, float],
-             options: dict[str, str] | None = None) -> str:
+             options: dict[str, str] | None = None, floor: dict[str, str] | None = None) -> str:
     """Add the free joint, the floor and the actuators the URDF cannot express.
 
     ``effort_limit`` is what a motor of this robot can deliver; a joint that carries its
@@ -180,7 +186,7 @@ def to_scene(mjcf: str, base_height: float, effort_limit: float, armatures: dict
 
     ET.SubElement(worldbody, "geom", {
         "name": "floor", "type": "plane", "size": "0 0 0.05",
-        "material": "tiles", "friction": "1.0 0.005 0.0001",
+        "material": "tiles", "friction": "1.0 0.005 0.0001", **(floor or {}),
     })
     # MuJoCo draws shadows only near where the light is, so a light fixed above the origin loses
     # the robot's shadow a metre away: this one follows the robot, staying 3 m above it
@@ -226,7 +232,7 @@ def build(name: str, spec: dict) -> Path:
     tmp = tempfile.mktemp(suffix=".xml")
     mujoco.mj_saveLastXML(tmp, model)
     scene = to_scene(Path(tmp).read_text(), spec["base_height"], spec["effort_limit"], spec["armature"],
-                     spec.get("option"))
+                     spec.get("option"), spec.get("floor"))
     os.remove(tmp)
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)

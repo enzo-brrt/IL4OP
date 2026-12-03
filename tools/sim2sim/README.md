@@ -112,6 +112,14 @@ focused: the viewer binds nearly every letter to its own render toggles, and a k
 its window flips wireframe or shadows instead of moving the robot. `--keys viewer` reverts to
 reading the viewer window if you prefer.
 
+The top left corner of the viewer says what is going on, twice a second: the state, the command
+the policy reads, the trunk's velocity (a half-second mean, so a robot stepping in place reads as
+standing), how often the controller runs in simulated time (every 20 ms: 20 physics steps of 1 ms,
+which is the 50 Hz of the policy), and how many of those steps the wall clock sees per second.
+Below 50 the machine is not keeping up and the simulation runs slower than real time -- the robot
+does the same thing, only more slowly. A command that does not change when a key is pressed means
+the key went to the viewer window, not to the terminal.
+
 | key | |
 |---|---|
 | `1` | damping -- the motors are released and the robot flops down, as a real one does |
@@ -240,7 +248,7 @@ low in both, because the estimate it reads is no longer the one it learned on.
 (This is the Go1's battery; the B2's, `--robot b2`, is in [its section](#the-b2-as-unitree_rl_lab-deploys-it)
 and in the docstring of `evaluate.py`.)
 
-`evaluate.py` runs the same seven commands (standing, forwards, backwards, sideways, turning, a mix)
+`evaluate.py` runs the same nine commands (standing, slow and fast forwards, backwards, sideways, slow and fast turning, a mix)
 under six conditions and reports the worst case of each: the harness as it is; `damped`, which
 matches the actuator the policy was trained with and is the one to compare with Isaac Lab; and then
 on top of `damped` a heavier trunk (+2 kg), a slippery floor (friction 0.4), encoders 0.03 rad off
@@ -270,6 +278,8 @@ measures.
 | `Velocity` (key `3`) | from `FixStand`: the gains of deploy.yaml (kp 160, kd 5) and a zero last action; the legs go straight from the stand to the policy | the same: no squaring up to the policy's own default pose, unlike the Go1 |
 | safety | `bad_orientation(1.0)`: past 1 rad of tilt, `Passive` | the same |
 | policy | `exported/policy.onnx`, 50 Hz | `policy.onnx` (onnxruntime) or `policy.pt`, which agree to the last digit |
+| timing | the policy in a thread of its own every `step_dt` (20 ms); the FSM thread sends its latest targets to the motors every 1 ms | the controller every 20 ms of simulated time, the PD and the physics every 1 ms, paced to the wall clock (the viewer shows both) |
+| command | the remote's sticks, as they are: deflection x 1 m/s (or rad/s), clipped to deploy.yaml's ranges, a 1% dead zone, smoothed over ~30 ms | keys: 0.1 a press (`sticky`), or ramped or held (`--control`) |
 | observation | IMU gyroscope x0.25, gravity from the IMU quaternion, joystick, encoders minus the default, encoder speed x0.05, last action -- SDK joint order | the same terms from the MuJoCo state, checked against the run's deploy.yaml |
 | motors | the PD of the motor driver, on the targets of the last policy step | PD at 1 kHz, torque clipped at 200 N m (hip, thigh) and 320 N m (knee) |
 
@@ -289,7 +299,13 @@ joint ranges and torque limits from the URDF. On top of it:
   rubber foot and PhysX do not -- and the policy, following its feet, splayed its stance (a hip at
   -0.7 rad) until a walking command tipped it over. In Isaac Lab the same policy stands still.
   With this setting the feet creep at 0.4 mm/s and the two agree. The Go1, a sixth of the weight,
-  creeps 4 mm/s with the default and keeps it.
+  creeps 4 mm/s with the default and keeps it;
+- **a hard floor** (`solref` 0.005 on the floor, which takes precedence over the feet). MuJoCo's
+  default contact gives way over 20 ms: under 75 kg that is a floor 5 mm deep that also gives
+  sideways, and the loaded feet of a walking B2 slipped, at the point that touches the ground, at
+  27 - 40 mm/s where Isaac Lab's slip 11 - 22 (turning, 31 against 11). With 5 ms they slip
+  11 - 25 mm/s, the walking speeds come within 0.02 m/s of Isaac Lab's, and a lab floor is that
+  hard. `evaluate.py` keeps the soft one as the `soft` condition.
 
 Left out, as the training leaves them out: joint damping and friction (the B2 policies are trained
 on an ideal PD with a PhysX joint friction of 0.01) and the torque-speed curve of the motors. The
@@ -301,29 +317,43 @@ hip and the thigh, 14 at the knee, which Isaac Lab enforces as a hard limit and 
 
 | command | | Isaac Lab | MuJoCo, no rotor inertia (`trained`) | MuJoCo, as built |
 |---|---|---|---|---|
-| stand | ride height / largest joint offset | 0.512 m / 0.09 rad, still | 0.508 m / 0.11 rad, still | 0.509 m / 0.10 rad, still |
-| 1.0 m/s forwards | speed / tilt / peak joint speed | 1.00 m/s / 3.7° / 14.0 rad/s | 0.92 / 3.5° / 13.1 | 0.87 / 3.4° / 11.9 |
-| 0.5 m/s forwards | speed | 0.49 | 0.44 | 0.44 |
+| stand | ride height / largest joint offset | 0.512 m / 0.09 rad, still | 0.512 m / 0.09 rad, still | 0.513 m / 0.09 rad, still |
+| 1.0 m/s forwards | speed / tilt / peak joint speed | 1.00 m/s / 3.7° / 14.0 rad/s | 0.95 / 3.5° / 10.3 | 0.89 / 3.5° / 13.2 |
+| 0.5 m/s forwards | speed | 0.49 | 0.46 | 0.46 |
 | 0.4 m/s sideways | speed | 0.36 | 0.36 | 0.36 |
 | 0.8 rad/s turning | yaw rate | 0.76 | 0.77 | 0.76 |
-| stand 5 s, then 0.6 m/s | speed | 0.58 | 0.53 | 0.52 |
+| stand 5 s, then 0.6 m/s | speed | 0.58 | 0.56 | 0.55 |
 
-Posture, attitude, sideways and turning agree; forwards, MuJoCo walks 8 - 13% slower than it is
-asked, Isaac Lab on the command -- not isolated, and the one gap to keep in mind when reading
-tracking errors.
+Posture, attitude, sideways and turning agree; forwards, MuJoCo walks 4 - 11% slower than it is
+asked at 1 m/s, the most of it the rotor inertia the training did not have.
+
+The policy trained on the Deploy task (`logs/B2_deploy`, which has the rotor inertia) compares the
+same way through a whole driving session -- walking, turning, sidestepping, backing up, a joystick
+let go, and the stops between them: speeds within 0.02 m/s and yaw within 2° of Isaac Lab's
+(Deploy Flat Play), and in both it stands still, no foot lifting, from a second after every stop.
+The one difference is a sidestep at 0.3 m/s from a standstill, at the edge of what that policy
+starts at all: right after a turn it started in Isaac Lab and not in MuJoCo, from a fresh stand the
+other way round.
 
 **The battery** (`evaluate.py --robot b2`), every condition on the imported policy, worst or mean of
-the seven commands:
+the nine commands:
 
 | condition | falls | tilt max | \|dv\| m/s | peak torque / limit | peak joint speed / rating |
 |---|---|---|---|---|---|
-| nominal | none | 3.4° | 0.072 | 0.54 | 0.85 |
-| trained (no rotor inertia) | none | 3.5° | 0.059 | 0.55 | 0.90 |
-| unitree (+1 N m s/rad joint damping) | none | 3.4° | 0.082 | 0.52 | 0.87 |
-| heavy (+5 kg; trained 0 - 3) | none | 3.9° | 0.075 | 0.56 | 0.99 |
-| slippery (friction 0.4) | none | 3.4° | 0.070 | 0.54 | 0.88 |
-| offset (encoders 0.03 rad off) | none | 4.3° | 0.091 | 0.50 | 0.89 |
-| late (20 ms; trained with none) | none | 5.1° | 0.084 | 0.57 | **1.14** |
+| nominal | none | 3.5° | 0.065 | 0.47 | 0.94 |
+| trained (no rotor inertia) | none | 3.7° | 0.054 | 0.49 | 0.84 |
+| unitree (+1 N m s/rad joint damping) | none | 3.5° | 0.070 | 0.47 | 0.88 |
+| soft (MuJoCo's default contact) | none | 3.4° | 0.068 | 0.54 | 0.85 |
+| heavy (+5 kg; trained 0 - 3) | none | 3.9° | 0.065 | 0.49 | 0.97 |
+| slippery (friction 0.4) | none | 3.5° | 0.063 | 0.47 | 0.89 |
+| offset (encoders 0.03 rad off) | none | 5.2° | 0.085 | 0.46 | 0.88 |
+| late (20 ms; trained with none) | none | 4.9° | 0.073 | 0.62 | **1.25** |
+
+`--detail` gives a line per command, and the slow ones are worth reading on their own: on the robot
+the joystick is the command (the stick's deflection times 1 m/s, a dead zone of 1%), so every start
+and stop passes through them. The imported policy walks 0.22 m/s when asked 0.25; the first Deploy
+run (`logs/B2_deploy`) steps in place at 0.05 - 0.09 m/s, in Isaac Lab as here (`fwd0.25`
+\|dv\| 0.17) -- see the Deploy task in isaaclab_experiments/README.md for why.
 
 It passes everything. What to watch on the robot is the knee: at 1 m/s it turns at 12 - 14 rad/s
 against a rating of 14, and with 20 ms of delay it goes past it -- where the real motor's torque
