@@ -236,6 +236,7 @@ and they train it against what the sim-to-sim study and the deployment code say 
 | pushes | ±0.5 m/s every 10 - 15 s | ±0.6 m/s every 8 - 12 s |
 | episode ends | a joint past 90% of its range | also a tilt past 1 rad (the deployment's cut-out) or the trunk on the ground |
 | standing commands | 2% | 10% |
+| slow commands | under 1% of the draws below 0.25 | 20% of the draws: a walk of 0.1 - 0.4 m/s, a turn of 0.1 - 0.5 rad/s, or both |
 | knee over 90% of its 14 rad/s | -0.1 | -1.0 |
 | `feet_slide` | robot_lab's: a foot's speed relative to the trunk, which for a planted foot is the walking speed | `feet_slip`: the foot's own speed over the ground where it touches it |
 | velocity tracking std | 0.5 m/s, 0.5 rad/s | 0.35, 0.35 |
@@ -248,26 +249,29 @@ and they train it against what the sim-to-sim study and the deployment code say 
 | `IL4OP-Velocity-Flat-Unitree-B2-Deploy-v0` | the same on a flat floor (`unitree_b2_deploy_flat`) |
 
 **Slow commands.** On the robot the joystick is the command -- the stick's deflection times 1 m/s,
-with a dead zone of 1% -- so every start and stop passes through the slow ones. The first run of
-these tasks (`logs/B2_deploy`, before the last two rows of the table) would not walk below about
-0.25 m/s nor turn below 0.3 rad/s: it stood, or stepped in place with its feet sliding, in Isaac Lab
-and in MuJoCo alike (`evaluate.py --detail`: `fwd0.25`). Its rewards hardly asked it to. Per second,
-in Isaac Lab:
+with a dead zone of 1% -- so every start and stop passes through the slow ones. Starting from a stand,
+on the same commands in Isaac Lab and in MuJoCo (which agree):
 
-| at 0.25 m/s | standing or stepping in place (that run) | walking (the imported policy) |
+| from a stand | first run (`logs/B2_deploy/first`) | second run (`logs/B2_deploy`) |
 |---|---|---|
-| tracking, std 0.5 | 0.84 | 0.99 |
-| robot_lab's `feet_slide` | -0.06 | -0.14 |
-| all the Deploy rewards | 1.14 | 1.20 |
-| all, with `feet_slip` and std 0.35 | 1.05 | 1.32 |
+| forwards 0.2 m/s | stands, or shuffles at 0.04 | stands |
+| forwards 0.25 m/s | steps in place, 0.07 - 0.09 m/s | walks, 0.20 - 0.23 |
+| sideways 0.3 m/s (MuJoCo) | 0.26, drifting forwards; stands if it was turning before | walks, 0.30 |
+| turn 0.2 rad/s | stands | stands |
+| turn 0.3 rad/s | 0.13 - 0.14 rad/s | 0.15 - 0.16 |
 
-robot_lab's `feet_slide` charges a planted foot the walking speed, so it taxes walking and does not
-see a slip; with the tracking as lenient as std 0.5, standing still on a slow command lost almost
-nothing, and the run settled there. `feet_slip` charges what actually slides (0.01 - 0.02 a second
-here), and std 0.35 makes standing still at 0.25 m/s cost 0.40 a second instead of 0.22: walking
-gains 0.27 a second over standing instead of 0.06. Which of the other differences tipped
-that run, and not the imported one, into standing is not isolated; check a new run with
-`evaluate.py --robot b2 --detail` (`fwd0.25`, `yaw0.3`) before the robot.
+The first run's rewards hardly asked it to walk slowly: robot_lab's `feet_slide` charges a planted
+foot the walking speed, so it taxed walking, and with a tracking std of 0.5 standing still at
+0.25 m/s lost 0.22 a second. The second run trained with `feet_slip` and a std of 0.35, and walks
+from 0.25 m/s on -- but not below. There the rewards are no longer the reason: at 0.2 m/s standing
+still earns 0.72 a second of tracking where walking would earn about 0.98, against 0.07 a second
+more of the other terms (Deploy rewards, Isaac Lab). What is left is, most likely, that it never
+practised: Isaac Lab draws each axis of the command uniformly over +-1, so a command smaller than 0.25 came
+less than once in a hundred draws, and the nearest thing the policy knew was the 10% of robots told
+to stand. The Deploy tasks now draw a slow command for 20% of the robots (`mdp/commands.py`), so
+that 8% of the commands are between 0.01 and 0.25 (and 8% are zero) and 21% between 0.01 and 0.4.
+Not yet confirmed by a run trained with it; check a run with `evaluate.py --robot b2
+--detail` (`fwd0.25`, `yaw0.3`) and, for a stand-to-walk start, drive it slowly in the viewer.
 
 Their `-Play-v0` twins drop every randomization, the noise, the pushes and the latency, and give each
 joint the 0.1 kg m² of the MuJoCo model, so `play_rsl_rl.py` on them shows what tools/sim2sim should

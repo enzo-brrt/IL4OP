@@ -352,8 +352,9 @@ the nine commands:
 `--detail` gives a line per command, and the slow ones are worth reading on their own: on the robot
 the joystick is the command (the stick's deflection times 1 m/s, a dead zone of 1%), so every start
 and stop passes through them. The imported policy walks 0.22 m/s when asked 0.25; the first Deploy
-run (`logs/B2_deploy`) steps in place at 0.05 - 0.09 m/s, in Isaac Lab as here (`fwd0.25`
-\|dv\| 0.17) -- see the Deploy task in isaaclab_experiments/README.md for why.
+run (`logs/B2_deploy/first`) steps in place at 0.05 - 0.09 m/s, in Isaac Lab as here (`fwd0.25`
+\|dv\| 0.18), and the second (`logs/B2_deploy`) walks 0.23 (\|dv\| 0.07) but still stands at 0.2 m/s
+and at 0.2 rad/s -- see the Deploy task in isaaclab_experiments/README.md for why.
 
 It passes everything. What to watch on the robot is the knee: at 1 m/s it turns at 12 - 14 rad/s
 against a rating of 14, and with 20 ms of delay it goes past it -- where the real motor's torque

@@ -20,6 +20,7 @@ joint friction                 0.01                                            0
 pushes                         +-0.5 m/s every 10 - 15 s                       +-0.6 m/s every 8 - 12 s
 ends an episode                a joint past 90% of its range                   that, a tilt past 1 rad, a trunk on the ground
 standing commands              2% of the robots                                10%
+slow commands                  under 1% of the draws below 0.25                20% of the draws
 knee speed (14 rad/s rated)    -0.1 above 90%                                  -1.0 above 90%
 feet_slide                     foot speed relative to the trunk                the foot's slip on the ground
 velocity tracking (std)        0.5 m/s, 0.5 rad/s                              0.35, 0.35
@@ -46,7 +47,11 @@ policy network                 bare                                            o
   trunk, so a planted foot is charged the walking speed: walking at 0.25 m/s cost 0.14 a second of
   it, while standing still cost 0.22 a second of tracking at a std of 0.5 (Deploy rewards, Isaac
   Lab). Here the feet are charged for slipping, which is what the term is meant for, and the
-  tracking is sharper, so that standing still at 0.25 m/s costs 0.40 a second instead.
+  tracking is sharper, so that standing still at 0.25 m/s costs 0.40 a second instead. The second
+  run, trained so, walks at 0.25 m/s but still stands at 0.2 m/s and at 0.2 rad/s, although walking
+  there now pays: Isaac Lab draws each axis uniformly over +-1, so a command under 0.25 came less
+  than once in a hundred draws, and the policy never practised one. 20% of the robots now get a slow
+  walk, a slow turn or both (``mdp.SlowVelocityCommand``).
 """
 
 from __future__ import annotations
@@ -126,8 +131,22 @@ class UnitreeB2DeployFlatEnvCfg(UnitreeB2FlatEnvCfg):
             max_delay=ACTION_DELAY_STEPS,
         )
 
-        # -- commands: a robot that is told to stand has to stand still, on the robot more than anywhere
-        self.commands.base_velocity.rel_standing_envs = 0.1
+        # -- commands: a robot that is told to stand has to stand still, on the robot more than anywhere,
+        # and one given a slow command has to follow it (see the module docstring)
+        base = self.commands.base_velocity
+        self.commands.base_velocity = mdp.SlowVelocityCommandCfg(
+            asset_name=base.asset_name,
+            resampling_time_range=base.resampling_time_range,
+            rel_standing_envs=0.1,
+            rel_heading_envs=base.rel_heading_envs,
+            heading_command=base.heading_command,
+            heading_control_stiffness=base.heading_control_stiffness,
+            debug_vis=base.debug_vis,
+            ranges=base.ranges,
+            rel_slow_envs=0.2,
+            slow_lin_vel=(0.1, 0.4),
+            slow_ang_vel=(0.1, 0.5),
+        )
 
         # -- randomization
         self.events.physics_material.params["static_friction_range"] = (0.4, 1.2)
