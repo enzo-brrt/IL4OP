@@ -14,7 +14,7 @@ unitree_rl_lab here, as the policy saw them.
 from __future__ import annotations
 
 import isaaclab.sim as sim_utils
-from isaaclab.actuators import IdealPDActuatorCfg
+from isaaclab.actuators import DCMotorCfg, IdealPDActuatorCfg
 from isaaclab.assets.articulation import ArticulationCfg
 from isaaclab.utils import configclass
 
@@ -95,4 +95,33 @@ UNITREE_B2_CFG = UnitreeArticulationCfg(
         ),
     },
     joint_sdk_names=SDK_JOINT_NAMES,
+)
+
+#: The B2 of the Gait task's run (``logs/B2_deploy/gait_reward``, unitree_rl_lab's
+#: ``UNITREE_B2_DC_CFG`` there): the same robot, with DC motors -- the torque a motor can give
+#: falls linearly from its peak at rest to zero at its rated speed -- and the rotor inertia and the
+#: joint friction of that run.
+UNITREE_B2_DC_CFG = UNITREE_B2_CFG.replace(
+    actuators={
+        "M107-24-2": DCMotorCfg(
+            joint_names_expr=[".*_hip_.*", ".*_thigh_.*"],
+            effort_limit=200,
+            saturation_effort=200.0,
+            velocity_limit=23,
+            stiffness=160.0,
+            damping=5.0,
+            armature=0.013,
+            friction=0.05,
+        ),
+        "2": DCMotorCfg(
+            joint_names_expr=[".*_calf_.*"],
+            effort_limit=320,
+            saturation_effort=320.0,
+            velocity_limit=14,
+            stiffness=160.0,
+            damping=5.0,
+            armature=0.03,
+            friction=0.05,
+        ),
+    },
 )

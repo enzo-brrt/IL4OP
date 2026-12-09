@@ -144,6 +144,7 @@ class Controller:
                 self.waypoints = list(self.sim.cfg["stand_waypoints"])
         if state == self.POLICY:
             self.sim.actions[:] = 0.0          # the policy starts from a zero action
+            self.sim.gait_phase = 0.0          # and its gait clock from 0 (State_RLBase resets the env)
         if state == self.WALK:
             self.gait.reset()
             self.ik_pose = self.poses["fix_stand"].copy()

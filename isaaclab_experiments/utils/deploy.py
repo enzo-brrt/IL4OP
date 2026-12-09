@@ -86,12 +86,17 @@ def deploy_cfg(env) -> dict | None:
 
     names = env.observation_manager.active_terms["policy"]
     terms = env.observation_manager._group_obs_term_cfgs["policy"]
-    for name, term in zip(names, terms):
+    # the sizes the manager measured: calling a term again would advance one that keeps a state
+    # (the gait clock of the Gait task)
+    dims = env.observation_manager.group_obs_term_dim["policy"]
+    for name, term, dim in zip(names, terms, dims):
+        # one step of the term, whose history the manager may have flattened into the same dimension
+        stacked = term.history_length if term.history_length > 0 and term.flatten_history_dim else 1
+        size = int(dim[-1]) // stacked
         # the deployment code looks a term up by its name, not by the function behind it
         if name not in DEPLOYABLE_OBSERVATIONS:
             print(f"[WARN] deploy.yaml: the deployment code has no observation called '{name}', "
                   "so the robot cannot run this policy as it is")
-        size = term.func(env, **term.params).shape[1]
         params = {}
         for key, value in term.params.items():
             if key == "asset_cfg":

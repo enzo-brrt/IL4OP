@@ -93,6 +93,10 @@ class Sim2Sim:
         self.rest_kd = per_joint(self.cfg["rest_kd"])
         self.obs_spec = self.cfg.get(f"obs_{obs_dim}", self.cfg["obs"])
         self._check_layout(policy_path)
+        # the gait clock, for a policy that observes one: unitree_rl_lab's gait_phase advances it by
+        # step_dt / period every time it builds the observation, from 0 when the policy takes over
+        self.gait_period = self.cfg.get("gait_period", 0.5)
+        self.gait_phase = 0.0
         self.height_command = 0.0
         # only built when a policy asks for it: it runs a CNN+GRU at every step
         self.contact_net = ContactNet(self) if self.policy is not None and any(
@@ -134,7 +138,7 @@ class Sim2Sim:
 
     #: how many numbers each observation term is made of; the joints count once per joint
     TERM_SIZE = {"base_lin_vel": 3, "base_ang_vel": 3, "projected_gravity": 3, "velocity_commands": 3,
-                 "height_command": 1, "contact_probabilities": 4}
+                 "height_command": 1, "contact_probabilities": 4, "gait_phase": 2}
 
     def _layout_size(self, spec) -> int:
         joints = len(self.cfg["joints"])
@@ -172,6 +176,7 @@ class Sim2Sim:
     def reset(self):
         if getattr(self, "contact_net", None) is not None:
             self.contact_net.filled = False
+        self.gait_phase = 0.0
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[self.qpos_idx] = self.default
         self.data.qpos[2] = self.cfg["spawn_height"]   # drop it just above the floor
@@ -212,6 +217,10 @@ class Sim2Sim:
         }
         if self.contact_net is not None:
             terms["contact_probabilities"] = self.contact_net.probabilities()
+        if any(name == "gait_phase" for name, _ in self.obs_spec):
+            step_dt = self.model.opt.timestep * self.cfg["decimation"]
+            self.gait_phase = (self.gait_phase + step_dt / self.gait_period) % 1.0
+            terms["gait_phase"] = np.array([np.sin(2 * np.pi * self.gait_phase), np.cos(2 * np.pi * self.gait_phase)])
         obs = np.concatenate([terms[name] * scale for name, scale in self.obs_spec])
         if obs.size != self.obs_dim:
             raise ValueError(f"observation is {obs.size}, the policy expects {self.obs_dim}")

@@ -209,7 +209,12 @@ What differs from the run, and why it does not change the policy:
 - **Three reward terms** -- `base_height`, `feet_height`, `feet_slide` -- are named in the run's
   `env.yaml` with their parameters, but are not in the published unitree_rl_lab. They have the
   name and signature of robot_lab's terms of the same purpose and are copied from there
-  (`b2_locomotion/mdp/rewards.py`); `joint_mirror` and `stand_still` are unitree_rl_lab's.
+  (`b2_locomotion/mdp/rewards.py`); `joint_mirror` and `stand_still` are unitree_rl_lab's. The
+  Gait run below came from the same copy of unitree_rl_lab, and its `rewards.py` has all three,
+  different from robot_lab's: `feet_slide` is Isaac Lab's (the foot's speed over the ground, not
+  against the trunk), and `base_height` and `feet_height` are not faded out as the robot tips over
+  (`feet_height` also weighs the foot's vertical speed). Whether they had changed by then since the
+  imported policy was trained is not known, so this task keeps robot_lab's.
 - **The height scanner** the blind task kept in its scene without reading it is gone. The run's
   configuration file also holds a height-scan task and a teacher-student distillation; neither
   trained this policy, and neither is ported.
@@ -289,6 +294,45 @@ Every run writes `params/deploy.yaml` (`utils/deploy.py`), the file unitree_rl_l
 reads on the robot beside `exported/policy.onnx`: gains, default pose, action scale and offset,
 observation terms and scales, all in the order of the SDK. tools/sim2sim checks the robot it
 simulates against the same file. `play_rsl_rl.py --export` writes one for a run that has none.
+
+#### The gait-clock task
+
+`IL4OP-Velocity-Flat-Unitree-B2-Gait-v0` (`b2_locomotion/gait_env_cfg.py`, experiment
+`unitree_b2_gait_flat`) is the task of `logs/B2_deploy/gait_reward`, a run trained in unitree_rl_lab
+on another machine: the imported task, with a clock the policy observes and a reward that lifts the
+feet in time with it. Its values are the run's (`params/env.yaml`), and so is the code of the clock
+and its reward (`b2_locomotion/mdp/gait.py`):
+
+| | imported task | Gait task |
+|---|---|---|
+| motors | ideal PD, no rotor inertia, joint friction 0.01 | DC motors (torque falling to zero at the rated speed), rotor inertia 0.013 / 0.03 (knee), friction 0.05 |
+| policy input | 45 | 47: + `gait_phase`, `[sin, cos]` of a 2 Hz trot clock, from 0 at every episode |
+| `footswing` | -- | -15: the swinging feet against a triangular height profile peaking at 14 cm, scaled by the command |
+| `base_height` | 0.50 m | 0.55 m (Isaac Lab's `base_height_l2`) |
+| `feet_slide` | robot_lab's: a foot's speed against the trunk | Isaac Lab's: a foot's speed over the ground |
+| `feet_air_time`, `feet_height` | 0.125, -1.0 | off |
+| `dof_vel_l2` | -- | -0.001 |
+
+The clock is called `gait_phase`, where the run called it `clock`: that is the name of the term
+unitree_rl_lab's deployment code builds on the robot (`[sin, cos]` of a phase advancing `step_dt /
+period` a step, from 0 when the policy takes over), and it reads its `period` (0.5 s) from the
+deploy.yaml every run here writes. The run's own deploy.yaml says `clock`, which the robot does not
+know: before it goes on a robot, rename that entry `gait_phase` and give it `period: 0.5`. The
+configuration sent with the run had `stand_still` at -1.0; the run itself, and this task, at -0.2.
+
+The run's exported policy, in Isaac Lab on this task (Play, no noise), tracks every command from
+0.25 m/s to 1 m/s and turning to 1 rad/s within 0.05, and in tools/sim2sim passes every condition
+with the smallest errors of any B2 policy here (\|dv\| 0.035 at 0.25 m/s) and its joints at no more
+than 66% of their rated speed at 1 m/s (77% with 20 ms of delay). From a stand it still ignores
+0.15 m/s and 0.2 rad/s, as the Deploy runs did before their slow commands (see above): a longer run
+of this task alone will not change that.
+
+```bash
+python isaaclab_experiments/train_rsl_rl.py --task IL4OP-Velocity-Flat-Unitree-B2-Gait-v0 --headless --num_envs 2048 --max_iterations 50000 --seed 42
+python isaaclab_experiments/play_rsl_rl.py --task IL4OP-Velocity-Flat-Unitree-B2-Gait-Play-v0 --export \
+    --checkpoint logs/rsl_rl/unitree_b2_gait_flat/<run>/model_<n>.pt
+python tools/sim2sim/evaluate.py --robot b2 --policy logs/rsl_rl/unitree_b2_gait_flat/<run>/exported/policy.onnx
+```
 
 ## Adding a task
 

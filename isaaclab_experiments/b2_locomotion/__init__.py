@@ -14,6 +14,11 @@ trained against what the robot and tools/sim2sim differ by):
 * ``IL4OP-Velocity-Rough-Unitree-B2-Deploy-v0`` - flat, uneven and sloped ground, with the curriculum
 * ``IL4OP-Velocity-Flat-Unitree-B2-Deploy-v0``  - the same on a flat floor
 
+and the task of the gait-clock run ``logs/B2_deploy/gait_reward`` (``gait_env_cfg.py``: the imported
+task with DC motors, a 2 Hz trot clock the policy observes, and a swing-height reward in time with it):
+
+* ``IL4OP-Velocity-Flat-Unitree-B2-Gait-v0``    - flat floor
+
 Every run also writes ``params/deploy.yaml``, which unitree_rl_lab's deployment code reads on the
 robot and tools/sim2sim checks the robot it simulates against.
 """
@@ -42,6 +47,8 @@ DEPLOY_FLAT_ENV_ID = "IL4OP-Velocity-Flat-Unitree-B2-Deploy-v0"
 DEPLOY_ROUGH_ENV_ID = "IL4OP-Velocity-Rough-Unitree-B2-Deploy-v0"
 DEPLOY_FLAT_PLAY_ENV_ID = "IL4OP-Velocity-Flat-Unitree-B2-Deploy-Play-v0"
 DEPLOY_ROUGH_PLAY_ENV_ID = "IL4OP-Velocity-Rough-Unitree-B2-Deploy-Play-v0"
+GAIT_FLAT_ENV_ID = "IL4OP-Velocity-Flat-Unitree-B2-Gait-v0"
+GAIT_FLAT_PLAY_ENV_ID = "IL4OP-Velocity-Flat-Unitree-B2-Gait-Play-v0"
 
 for env_id, module, env_cfg, runner_cfg in (
     (FLAT_ENV_ID, "velocity_env_cfg", "UnitreeB2FlatEnvCfg", "UnitreeB2FlatPPORunnerCfg"),
@@ -52,6 +59,8 @@ for env_id, module, env_cfg, runner_cfg in (
     (DEPLOY_FLAT_PLAY_ENV_ID, "deploy_env_cfg", "UnitreeB2DeployFlatEnvCfg_PLAY", "UnitreeB2DeployFlatPPORunnerCfg"),
     (DEPLOY_ROUGH_ENV_ID, "deploy_env_cfg", "UnitreeB2DeployRoughEnvCfg", "UnitreeB2DeployRoughPPORunnerCfg"),
     (DEPLOY_ROUGH_PLAY_ENV_ID, "deploy_env_cfg", "UnitreeB2DeployRoughEnvCfg_PLAY", "UnitreeB2DeployRoughPPORunnerCfg"),
+    (GAIT_FLAT_ENV_ID, "gait_env_cfg", "UnitreeB2GaitFlatEnvCfg", "UnitreeB2GaitFlatPPORunnerCfg"),
+    (GAIT_FLAT_PLAY_ENV_ID, "gait_env_cfg", "UnitreeB2GaitFlatEnvCfg_PLAY", "UnitreeB2GaitFlatPPORunnerCfg"),
 ):
     gym.register(
         id=env_id,

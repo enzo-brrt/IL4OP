@@ -19,7 +19,7 @@ import yaml
 TERMS = {
     "base_lin_vel": "base_lin_vel", "base_ang_vel": "base_ang_vel", "projected_gravity": "projected_gravity",
     "velocity_commands": "velocity_commands", "joint_pos_rel": "joint_pos", "joint_vel_rel": "joint_vel",
-    "last_action": "actions",
+    "last_action": "actions", "gait_phase": "gait_phase",
 }
 
 
@@ -101,7 +101,12 @@ def check(sim, policy_path: Path) -> Path | None:
     path = find(policy_path)
     if path is None:
         return None
-    problems = mismatches(sim, load(path))
+    deploy = load(path)
+    # the period of a gait clock is the robot's, as the deployment reads it from this file
+    period = deploy["observations"].get("gait_phase", {}).get("params", {}).get("period")
+    if period is not None:
+        sim.gait_period = float(period)
+    problems = mismatches(sim, deploy)
     if problems:
         raise SystemExit(f"{path} describes a different robot from the '{sim.robot}' of robot/specs.py:\n  "
                          + "\n  ".join(problems)

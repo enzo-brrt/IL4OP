@@ -167,6 +167,11 @@ ROBOTS = {
         # joint_vel_rel x 0.05, last_action -- the order and scales of deploy.yaml
         "obs": [("base_ang_vel", 0.25), ("projected_gravity", 1.0), ("velocity_commands", 1.0),
                 ("joint_pos", 1.0), ("joint_vel", 0.05), ("actions", 1.0)],
+        # 47 inputs: the same and the gait clock of the Gait task (gait_phase of the deployment:
+        # [sin, cos] of a phase that goes round once a period, from 0 when the policy takes over)
+        "obs_47": [("base_ang_vel", 0.25), ("projected_gravity", 1.0), ("velocity_commands", 1.0),
+                   ("joint_pos", 1.0), ("joint_vel", 0.05), ("actions", 1.0), ("gait_phase", 1.0)],
+        "gait_period": 0.5,            # the Gait task's; deploy.yaml's gait_phase.params.period wins
         "command_limits": (1.0, 1.0, 1.0),      # commands.base_velocity.ranges of deploy.yaml
         "drive_limits": (0.6, 0.3, 0.8),
         "height_limits": None,

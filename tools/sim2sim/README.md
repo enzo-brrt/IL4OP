@@ -80,7 +80,9 @@ python isaaclab_experiments/play_rsl_rl.py --task IL4OP-Velocity-Rough-Unitree-G
 
 The harness reads the observation size from the policy and picks the layout to match: 45 numbers
 are the Go1's own (and, with `--robot b2`, the B2's, which scales the angular and the joint velocity
-by 0.25 and 0.05 and orders the joints as the SDK does), 49 add the four ContactNet probabilities (the CEP and contact-framework tasks;
+by 0.25 and 0.05 and orders the joints as the SDK does; 47 add the gait clock of the B2 Gait task,
+`gait_phase` as the deployment builds it, with the period of its deploy.yaml and from 0 when the
+policy takes over), 49 add the four ContactNet probabilities (the CEP and contact-framework tasks;
 CCR and baseline policies read 45), 48 / 52 are the same for policies trained while the base
 linear velocity was still observed, and Go2W flat / rough / flat-z read 57 / 60 / 61. A size it has
 no layout for is reported, not guessed; `--obs_dim` is only there to assert what you expect.

@@ -70,3 +70,11 @@ class UnitreeB2DeployRoughPPORunnerCfg(UnitreeB2FlatPPORunnerCfg):
 @configclass
 class UnitreeB2DeployFlatPPORunnerCfg(UnitreeB2DeployRoughPPORunnerCfg):
     experiment_name = "unitree_b2_deploy_flat"
+
+
+@configclass
+class UnitreeB2GaitFlatPPORunnerCfg(UnitreeB2FlatPPORunnerCfg):
+    """PPO for the Gait task: the settings of its run (``logs/B2_deploy/gait_reward/params/agent.yaml``),
+    which are the imported run's."""
+
+    experiment_name = "unitree_b2_gait_flat"

@@ -263,6 +263,7 @@ if [ "$MENU_CHOICE" = "2" ]; then
     if [[ "$TASK" == *Unitree-B2* ]]; then
         WANT_EXPERIMENT=unitree_b2
         [[ "$TASK" == *-Deploy-* ]] && WANT_EXPERIMENT+=_deploy
+        [[ "$TASK" == *-Gait-* ]] && WANT_EXPERIMENT+=_gait
         if [[ "$TASK" == *-Rough-* ]]; then WANT_EXPERIMENT+=_rough; else WANT_EXPERIMENT+=_flat; fi
     fi
     if [[ "$TASK" == *Unitree-Go1* ]]; then
