@@ -139,7 +139,7 @@ class Sim2Sim:
 
     #: how many numbers each observation term is made of; the joints count once per joint
     TERM_SIZE = {"base_lin_vel": 3, "base_ang_vel": 3, "projected_gravity": 3, "velocity_commands": 3,
-                 "height_command": 1, "contact_probabilities": 4, "gait_phase": 2}
+                 "height_command": 1, "roll_command": 1, "contact_probabilities": 4, "gait_phase": 2}
 
     def _layout_size(self, spec) -> int:
         joints = len(self.cfg["joints"])
