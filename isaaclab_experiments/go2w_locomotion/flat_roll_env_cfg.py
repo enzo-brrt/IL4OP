@@ -258,6 +258,24 @@ class Go2WFlatRollEnvCfg(Go2WFlatEnvCfg):
             },
         )
 
+        # stop the standstill drift (mean of the wheel actions) and yaw (right-left difference)
+        self.rewards.wheel_mean_still = RewTerm(
+            func=mdp.wheel_mean_still_penalty,
+            weight=-1.0,
+            params={
+                "command_name": "base_velocity",
+                "command_threshold": self.rewards.stand_still_roll.params["command_threshold"],
+            },
+        )
+        self.rewards.wheel_turn_still = RewTerm(
+            func=mdp.wheel_turn_still_penalty,
+            weight=-1.0,
+            params={
+                "command_name": "base_velocity",
+                "command_threshold": self.rewards.stand_still_roll.params["command_threshold"],
+            },
+        )
+
         self.rewards.joint_pos_penalty.weight = -0.05
         self.rewards.joint_acc_wheel_l2.weight = 0
         self.rewards.joint_mirror.weight = -0.2

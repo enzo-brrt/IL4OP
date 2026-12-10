@@ -148,8 +148,6 @@ def track_base_roll_penalty(
     command_name: str | None = None,
 ) -> torch.Tensor:
     """Squared error between the base roll and its target.
-
-    The target is ``target_roll`` if given, otherwise the ``command_name`` command.
     """
     asset: Articulation = env.scene[asset_cfg.name]
     if target_roll is not None:
@@ -195,6 +193,35 @@ def wheel_action_still_penalty(
     return reward * _upright_scale(env)
 
 
+def wheel_mean_still_penalty(
+    env: ManagerBasedRLEnv, command_name: str, command_threshold: float, action_name: str = "joint_vel"
+) -> torch.Tensor:
+    """Penalize the mean of the wheel velocity actions when the velocity command is very small.
+    """
+    actions = env.action_manager.get_term(action_name).raw_actions
+    reward = torch.square(torch.mean(actions, dim=1))
+    reward *= torch.norm(env.command_manager.get_command(command_name), dim=1) < command_threshold
+    return reward * _upright_scale(env)
+
+
+def wheel_turn_still_penalty(
+    env: ManagerBasedRLEnv, command_name: str, command_threshold: float, action_name: str = "joint_vel"
+) -> torch.Tensor:
+    """Penalize the right-left difference of the wheel velocity actions when the velocity command is very small.
+    """
+    action_term = env.action_manager.get_term(action_name)
+
+    cache_name = "wheel_turn_still_penalty_cache"
+    if getattr(env, cache_name, None) is None:
+        sides = [1.0 if name.startswith(("FR", "RR")) else -1.0 for name in action_term._joint_names]
+        setattr(env, cache_name, torch.tensor(sides, device=env.device))
+    sides = getattr(env, cache_name)
+
+    reward = torch.square(torch.mean(action_term.raw_actions * sides, dim=1))
+    reward *= torch.norm(env.command_manager.get_command(command_name), dim=1) < command_threshold
+    return reward * _upright_scale(env)
+
+
 def go2w_joint_mirror_roll(
     env: ManagerBasedRLEnv,
     asset_cfg: SceneEntityCfg,
@@ -235,8 +262,6 @@ def feet_distance_xy_penalty(
     asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
 ) -> torch.Tensor:
     """Penalize the distance of each wheel to its nominal stance position, in the base yaw frame.
-
-    The wheels must be given in the order FL, FR, RL, RR.
     """
     asset: Articulation = env.scene[asset_cfg.name]
 
