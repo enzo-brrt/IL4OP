@@ -15,11 +15,15 @@ from robot_lab.tasks.manager_based.locomotion.velocity.config.wheeled.unitree_go
 )
 
 import isaaclab_experiments.go2w_locomotion.mdp as mdp
+from isaaclab_experiments.paths import converted_usd_dir
 
 
 def apply_il4op_settings(cfg: UnitreeGo2WRoughEnvCfg):
     """Settings shared by every IL4OP Go2W variant, on top of stock robot_lab."""
     cfg.sim.enable_scene_query_support = True
+    # robot_lab converts the URDF into /tmp/IsaacLab, which on a shared node belongs to whoever
+    # converted a robot there first: convert into a folder of the user's own instead
+    cfg.scene.robot.spawn.usd_dir = converted_usd_dir("go2w")
     # spawn upright: no roll/pitch randomization at reset
     cfg.events.randomize_reset_base.params["pose_range"]["roll"] = (0.0, 0.0)
     cfg.events.randomize_reset_base.params["pose_range"]["pitch"] = (0.0, 0.0)

@@ -3,10 +3,82 @@
 from __future__ import annotations
 
 import time
+from collections import deque
+
+import numpy as np
 
 from .controller import Controller
 from .keyboard import Console, TerminalKeys
 from .teleop import HELP, Teleop
+
+
+class Readout:
+    """The corner of the viewer: what the robot is told, what it does, and the clock it runs on.
+
+    The command is the one the policy reads. The trunk's velocity is averaged over half a second, so
+    a robot stepping in place reads as one standing. The policy period is measured in simulated time,
+    and the steps per second on the wall clock: a machine that cannot keep up runs the simulation
+    slower than real time, with the same 50 Hz of simulated time, so the robot does the same thing,
+    only more slowly to watch.
+    """
+
+    PERIOD = 0.5
+
+    def __init__(self, sim: "Sim2Sim", keys: str):
+        self.sim, self.keys = sim, keys
+        self.dt = sim.model.opt.timestep * sim.cfg["decimation"]
+        self.velocity = deque(maxlen=round(self.PERIOD / self.dt))
+        self.restart()
+
+    def restart(self):
+        self.steps, self.wall, self.sim_time = 0, time.time(), self.sim.data.time
+
+    def update(self, viewer, controller: Controller, command: np.ndarray):
+        import mujoco
+
+        lin, ang = self.sim.base_velocity()
+        self.velocity.append((lin[0], lin[1], ang[2]))
+        self.steps += 1
+        now = time.time()
+        if now - self.wall < self.PERIOD:
+            return
+        simulated = self.sim.data.time - self.sim_time
+        if simulated <= 0.0:          # the robot was reset, and its clock with it
+            self.restart()
+            return
+        period = simulated / self.steps
+        wall_rate = self.steps / (now - self.wall)
+        self.restart()
+        driven = controller.state in controller.DRIVEN
+        v = np.mean(self.velocity, axis=0)
+        rows = (
+            ("state", controller.state),
+            ("command", f"vx {command[0]:+.2f}  vy {command[1]:+.2f}  wz {command[2]:+.2f}" if driven else "-"),
+            ("trunk", f"vx {v[0]:+.2f}  vy {v[1]:+.2f}  wz {v[2]:+.2f}   (0.5 s mean)"),
+            ("control", f"every {1e3 * period:.1f} ms = {1.0 / period:.0f} Hz, "
+                        f"{round(period / self.sim.model.opt.timestep)} physics steps of "
+                        f"{1e3 * self.sim.model.opt.timestep:g} ms"),
+            ("clock", f"{wall_rate:.1f} steps/s = {wall_rate * period:.2f} x real time"),
+            ("keys", "this terminal: keep it focused" if self.keys == "terminal" else "the viewer window"),
+        )
+        viewer.set_texts((None, mujoco.mjtGridPos.mjGRID_TOPLEFT,
+                          "\n".join(r[0] for r in rows), "\n".join(r[1] for r in rows)))
+
+
+def follow(viewer, sim: "Sim2Sim"):
+    """Point the viewer's camera at the trunk and keep it there as the robot walks away.
+
+    The mouse still turns and zooms it; choosing Free in the viewer's camera menu lets it go.
+    """
+    import mujoco
+
+    with viewer.lock():
+        viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+        viewer.cam.trackbodyid = sim.base_id
+        viewer.cam.distance = 3.0 * sim.model.stat.extent
+        viewer.cam.azimuth = 135.0
+        viewer.cam.elevation = -20.0
+
 
 def teleoperate(sim: "Sim2Sim", height: float, mode: str = "sticky", keys: str = "terminal",
                 speed: float = 1.0, roll: float = 0.0):
@@ -33,6 +105,8 @@ def teleoperate(sim: "Sim2Sim", height: float, mode: str = "sticky", keys: str =
     console = Console()
     callback = teleop.key_callback if keys == "viewer" else None
     with terminal, mujoco.viewer.launch_passive(sim.model, sim.data, key_callback=callback) as viewer:
+        follow(viewer, sim)
+        readout = Readout(sim, keys)
         next_frame = time.time()
         last_banner = 0.0
         while viewer.is_running() and not teleop.stop:
@@ -73,6 +147,7 @@ def teleoperate(sim: "Sim2Sim", height: float, mode: str = "sticky", keys: str =
             message = controller.update(teleop.command)
             if message:
                 console.line(message)
+            readout.update(viewer, controller, teleop.command)
             viewer.sync()
 
             # keep the simulation in step with the wall clock, as the robot would be

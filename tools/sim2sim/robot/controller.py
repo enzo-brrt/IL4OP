@@ -57,7 +57,9 @@ class Controller:
         #: where the legs are brought before the one that is about to drive them takes
         #: over: a policy to its own nominal pose, which is the zero of its action and of
         #: its joint observation, and the gait to the pose it walks around
-        self.handover = {self.POLICY: "standing", self.WALK: "fix_stand"}
+        #: A robot whose deployment hands the policy the legs straight from the stand says so
+        #: (``policy_handover``), and the harness does what that deployment does
+        self.handover = {self.POLICY: sim.cfg.get("policy_handover", "standing"), self.WALK: "fix_stand"}
         self.legs = Legs(sim, self.poses["fix_stand"])
         self.gait = locomotion(self.legs)
         self.ik_pose = self.poses["fix_stand"].copy()   # warm start of the leg solver
@@ -142,6 +144,7 @@ class Controller:
                 self.waypoints = list(self.sim.cfg["stand_waypoints"])
         if state == self.POLICY:
             self.sim.actions[:] = 0.0          # the policy starts from a zero action
+            self.sim.gait_phase = 0.0          # and its gait clock from 0 (State_RLBase resets the env)
         if state == self.WALK:
             self.gait.reset()
             self.ik_pose = self.poses["fix_stand"].copy()
@@ -158,6 +161,10 @@ class Controller:
         # legs are never asked for a jump in position
         step = self.POSTURE_RATE * self.dt
         self.posture += np.clip(self.posture_target - self.posture, -step, step)
+        # a policy that observes ContactNet reads a window of the last 3 s: keep it moving while
+        # the policy does not drive (the policy's own step advances it when it does)
+        if self.state != self.POLICY and self.sim.contact_net is not None:
+            self.sim.contact_net.push()
         if self.state == self.FOLDED:
             # the robot waits in its folded pose, held by the controller
             self.sim.hold(self.folded, self.sim.rest_kp, self.sim.rest_kd)
@@ -189,6 +196,11 @@ class Controller:
             if self.sim.data.qpos[2] < cfg["fall_height"]:
                 self.state = self.DAMPING
                 return "the robot fell: motors released"
+            # the safety check of the deployment, where it has one: past this tilt it releases
+            # the motors, whether or not the robot would have caught itself
+            if "tilt_cutoff" in cfg and self.sim.tilt() > cfg["tilt_cutoff"]:
+                self.state = self.DAMPING
+                return f"the trunk tilted past {cfg['tilt_cutoff']:g} rad: motors released, as the deployment does"
         elif self.state == self.WALK:
             self.ik_pose = self.gait.cycle(self.sim, command, self.poses["fix_stand"], self.ik_pose)
             if self.sim.data.qpos[2] < cfg["fall_height"]:

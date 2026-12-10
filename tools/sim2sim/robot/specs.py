@@ -1,4 +1,4 @@
-"""The two robots this harness knows, and what it takes to drive each of them.
+"""The robots this harness knows, and what it takes to drive each of them.
 
 Everything here is read off the robot or its deployment configuration: the joint order
 Isaac Lab uses, the poses and gains of the built-in controller, and the observation each
@@ -46,6 +46,14 @@ GO1_STAND = {j: (0.1 if j.startswith(("FL", "RL")) else -0.1) if "hip" in j
 
 GO2W_WHEELS = GO2W_JOINTS[12:]
 GO2W_DEFAULT = {j: (0.0 if "hip" in j or "foot" in j else 0.8 if "thigh" in j else -1.5) for j in GO2W_JOINTS}
+
+#: The B2 policies of unitree_rl_lab read and write their joints in the order of the SDK, leg
+#: by leg (FR, FL, RR, RL), which is also the order of the motors in LowCmd: the deploy.yaml
+#: of such a policy has joint_ids_map = 0..11, so nothing is reordered between the two.
+B2_JOINTS = GO2W_JOINTS[:12]
+#: default_joint_pos of the deploy.yaml, which is the action offset and the zero of joint_pos_rel
+B2_DEFAULT = {j: (-0.1 if j.startswith(("FR", "RR")) else 0.1) if "hip" in j
+              else (0.8 if j.startswith("F") else 1.0) if "thigh" in j else -1.5 for j in B2_JOINTS}
 
 ROBOTS = {
     "go1": {
@@ -142,5 +150,62 @@ ROBOTS = {
         "rest_kd": {j: (3.0 if "foot" in j else 5.0 if "hip" in j else 4.0) for j in GO2W_JOINTS},
         "lying_height": 0.12,
         "stand_waypoints": [("folded", 1.0), ("fix_stand", 1.0)],
+    },
+    # Everything below is what the robot runs, not what a simulator would like: the policy side
+    # from the deploy.yaml a unitree_rl_lab policy is exported with (logs/rsl_rl/<run>/params),
+    # the controller from unitree_rl_lab/deploy/robots/b2/config/config.yaml, and the model
+    # from Unitree's URDF -- 74.6 kg, 200 N m at the hip and the thigh, 320 N m at the knee.
+    "b2": {
+        "scene": MODELS / "b2_scene.xml",
+        "joints": B2_JOINTS,
+        "default": B2_DEFAULT,
+        # actions.JointPositionAction.scale: the hips move half as much as the other joints
+        "action_scale": {j: 0.125 if "hip" in j else 0.25 for j in B2_JOINTS},
+        "base_body": "base_link",
+        # deploy.yaml stiffness and damping, the gains the motors get while the policy drives
+        "kp": 160.0,
+        "kd": 5.0,
+        "decimation": 20,              # step_dt 0.02 s: 50 Hz policy over the 1 kHz loop
+        "fall_height": 0.25,           # it stands at about 0.53 m
+        "spawn_height": 0.58,
+        "wheels": [],
+        # 45 inputs: base_ang_vel x 0.25, projected_gravity, velocity_commands, joint_pos_rel,
+        # joint_vel_rel x 0.05, last_action -- the order and scales of deploy.yaml
+        "obs": [("base_ang_vel", 0.25), ("projected_gravity", 1.0), ("velocity_commands", 1.0),
+                ("joint_pos", 1.0), ("joint_vel", 0.05), ("actions", 1.0)],
+        # 47 inputs: the same and the gait clock of the Gait task (gait_phase of the deployment:
+        # [sin, cos] of a phase that goes round once a period, from 0 when the policy takes over)
+        "obs_47": [("base_ang_vel", 0.25), ("projected_gravity", 1.0), ("velocity_commands", 1.0),
+                   ("joint_pos", 1.0), ("joint_vel", 0.05), ("actions", 1.0), ("gait_phase", 1.0)],
+        "gait_period": 0.5,            # the Gait task's; deploy.yaml's gait_phase.params.period wins
+        "command_limits": (1.0, 1.0, 1.0),      # commands.base_velocity.ranges of deploy.yaml
+        "drive_limits": (0.6, 0.3, 0.8),
+        "height_limits": None,
+        # what the URDF gives each motor, which Isaac Lab enforces as the joint speed limit
+        "velocity_limits": {j: 14.0 if "calf" in j else 23.0 for j in B2_JOINTS},
+        # FixStand of config.yaml: from wherever the legs are to the folded pose in 1 s, then to
+        # the stand in 2 s (ts [0, 1, 3]), with kp 400 and kd 8 on every joint
+        "folded": {j: (0.0 if "hip" in j else 1.36 if "thigh" in j else -2.65) for j in B2_JOINTS},
+        "fix_stand": {j: (0.0 if "hip" in j else 0.8 if "thigh" in j else -1.5) for j in B2_JOINTS},
+        "stand_kp": {j: 400.0 for j in B2_JOINTS},
+        "stand_kd": {j: 8.0 for j in B2_JOINTS},
+        "damping_kd": {j: 10.0 for j in B2_JOINTS},      # Passive: kd 10
+        "rest_kp": {j: 400.0 for j in B2_JOINTS},
+        "rest_kd": {j: 8.0 for j in B2_JOINTS},
+        "lying_height": 0.20,
+        "stand_waypoints": [("folded", 1.0), ("fix_stand", 2.0)],
+        # On the robot the policy takes the legs straight from FixStand ([0, 0.8, -1.5]), not from
+        # its own default pose: pressing start enters State_RLBase, which only switches the gains
+        # and starts the policy from a zero action. The harness does the same
+        "policy_handover": "fix_stand",
+        # State_RLBase drops to Passive once bad_orientation(env, 1.0) says the trunk is tilted
+        # more than 1 rad, which is the only safety the deploy code has
+        "tilt_cutoff": 1.0,
+        # The walking of state 6 is this harness's, not Unitree's (see robot/gait.py), so its gains
+        # are ours too: kp 400 / kd 8 stand the robot up on four legs, but sag 0.1 rad at the knee
+        # doing it, and on the two legs of a trot they let 75 kg slide backwards and spin
+        "walk_kp": {j: 1000.0 for j in B2_JOINTS},
+        "walk_kd": {j: 20.0 for j in B2_JOINTS},
+        "trot": {"PERIOD": 0.45, "STEP_HEIGHT": 0.08, "LIMITS": (0.6, 0.3, 0.6)},
     },
 }

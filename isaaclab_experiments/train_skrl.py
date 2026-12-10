@@ -46,6 +46,8 @@ from isaaclab_rl.skrl import SkrlVecEnvWrapper
 
 import isaaclab_tasks  # noqa: F401
 import isaaclab_experiments  # noqa: F401  (registers the tasks)
+
+isaaclab_experiments.require_task(args_cli.task)
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
 # import logger

@@ -30,8 +30,12 @@ from isaaclab_rl.rsl_rl import RslRlBaseRunnerCfg, RslRlVecEnvWrapper
 
 import isaaclab_tasks  # noqa: F401
 import isaaclab_experiments  # noqa: F401  (registers the tasks)
+
+isaaclab_experiments.require_task(args_cli.task)
 from isaaclab_tasks.utils import get_checkpoint_path
 from isaaclab_tasks.utils.hydra import hydra_task_config
+
+from utils.deploy import export_deploy_cfg
 
 
 # PLACEHOLDER: Extension template (do not remove this comment)
@@ -104,6 +108,10 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     # dump the configuration into log-directory
     dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
     dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_cfg)
+    # and what the robot needs to run the policy, for a robot whose motors the task names (B2)
+    deploy = export_deploy_cfg(env.unwrapped, log_dir)
+    if deploy:
+        print(f"[INFO] Deployment configuration written to: {deploy}")
 
     # run training
     runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)

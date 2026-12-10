@@ -18,6 +18,9 @@ without one. Neither needs the other, so ``--teleop`` runs without a policy at a
 
     python tools/sim2sim/play.py --robot go1 --teleop --control ramp
 
+A unitree_rl_lab policy runs the same way -- ``--robot b2``, and the ``policy.onnx`` the robot
+itself runs if you like -- and is held against the ``params/deploy.yaml`` exported with it.
+
 The parts live in ``robot/``: ``specs`` what each robot is, ``simulation`` the model and
 its motors, ``kinematics`` where a leg can reach, ``controller`` the states the robot goes
 through, ``gait`` getting around without a policy, ``contact`` the contact estimator, and
@@ -32,17 +35,26 @@ from pathlib import Path
 import numpy as np
 
 from robot import ROBOTS, Sim2Sim, Teleop, teleoperate
+from robot.session import follow
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--robot", default="go1", choices=sorted(ROBOTS))
     parser.add_argument("--policy", type=Path,
-                        help="exported policy.pt; without it only the Unitree controller runs")
-    parser.add_argument("--obs_dim", type=int, default=45, help="input size of the policy")
+                        help="exported policy.pt (or the policy.onnx the robot runs); without it only the"
+                             " Unitree controller runs")
+    parser.add_argument("--obs_dim", type=int, default=None,
+                        help="input size of the policy; by default the one the policy has (45, or 49"
+                             " with ContactNet's estimate)")
     parser.add_argument("--nominal", default="current", choices=("current", "legacy"),
                         help="the pose the policy was trained around; 'legacy' is the Isaac Lab"
                              " default, used by the Go1 policies trained before STAND_POSE")
+    parser.add_argument("--no_deploy_check", action="store_true",
+                        help="run the policy even if the deploy.yaml exported with it describes another robot")
+    parser.add_argument("--joint_damping", type=float, default=None,
+                        help="viscous damping of the leg joints in N m s/rad (default 0, an ideal PD);"
+                             " 0.26 makes a Go1 respond like the actuator network it is trained with")
     parser.add_argument("--height", type=float, default=0.33,
                         help="base height command of the Go2W flat-z policies (0.25 - 0.40)")
     parser.add_argument("--roll", type=float, default=0.0,
@@ -65,7 +77,10 @@ def main():
     if args.policy is None and not args.teleop:
         parser.error("--policy is needed for a scripted run; --teleop works without one")
 
-    sim = Sim2Sim(args.robot, args.policy, args.obs_dim, args.nominal)
+    sim = Sim2Sim(args.robot, args.policy, args.obs_dim, args.nominal, args.joint_damping,
+                  deploy_check=not args.no_deploy_check)
+    if sim.deploy_file is not None:
+        print(f"the robot matches {sim.deploy_file}")
     sim.height_command = args.height
     sim.roll_command = args.roll
     sim.reset()
@@ -87,6 +102,7 @@ def main():
     if args.viewer:
         import mujoco.viewer
         viewer = mujoco.viewer.launch_passive(sim.model, sim.data)
+        follow(viewer, sim)
 
     for i in range(steps):
         sim.step(command)
@@ -104,9 +120,10 @@ def main():
     if viewer is not None:
         viewer.close()
 
-    print(f"\npolicy   : {args.policy}")
+    print(f"\npolicy   : {args.policy}   ({sim.obs_dim} inputs"
+          f"{', reads ContactNet' if sim.contact_net is not None else ''})")
     print(f"robot    : {args.robot}   command: vx={command[0]} vy={command[1]} wz={command[2]}")
-    print(f"simulated: {steps * dt:.1f} s at {1 / dt:.0f} Hz")
+    print(f"simulated: {steps * dt:.1f} s at {1 / dt:.0f} Hz   joint damping {sim.joint_damping:g}")
     print("-" * 56)
     if fell_at is None:
         print(f"  stayed up for the whole run")

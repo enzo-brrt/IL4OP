@@ -28,8 +28,9 @@
 #   IL4OP_SKIP_CONDA=1  skip the conda activation, e.g. when modules already provide Python
 #   IL4OP_TRAIN_SCRIPT  training entry point (default: isaaclab_experiments/train_rsl_rl.py)
 #
-# Resume an interrupted run by appending:
-#   --resume --load_run <timestamp-dir> --checkpoint model_<n>.pt
+# Resume a run by appending (submit.sh asks for all of this, and keeps the run's reward settings):
+#   --resume --experiment_name <experiment> --load_run <timestamp-dir> --checkpoint 'model_<n>\.pt$'
+# --max_iterations then counts the iterations to train ON TOP of the checkpoint.
 
 set -euo pipefail
 
@@ -74,6 +75,14 @@ echo
 
 # stream the output into the log instead of buffering it
 export PYTHONUNBUFFERED=1
+
+# Isaac Lab writes its log file under the temporary directory, and a folder in a node's /tmp
+# belongs to the first user who made it: everyone after them gets "Permission denied". Give the
+# job a temporary directory of the user's own (the converted robots and the terrain cache of the
+# IL4OP tasks go there too, see isaaclab_experiments/paths.py)
+export TMPDIR="${TMPDIR:-/tmp}/il4op-${USER:-$(id -u)}"
+mkdir -p "$TMPDIR"
+echo "tmpdir    : $TMPDIR"
 
 # the first Isaac Sim start of a node writes its shader and asset caches under $HOME
 # and can take 10-20 minutes without printing anything
