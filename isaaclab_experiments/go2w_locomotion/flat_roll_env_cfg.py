@@ -1,9 +1,9 @@
 """Unitree Go2W flat-terrain locomotion with a commanded base roll.
 
-Extends :class:`~.flat_env_cfg.Go2WFlatEnvCfg` with a base roll command that the policy
-must track while following velocity commands.
+Extends :class:`~.flat_env_cfg.Go2WFlatEnvCfg` with a roll command.
 """
 
+from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
@@ -17,11 +17,19 @@ from robot_lab.tasks.manager_based.locomotion.velocity.config.wheeled.unitree_go
 from robot_lab.tasks.manager_based.locomotion.velocity.velocity_env_cfg import CommandsCfg
 
 import isaaclab_experiments.go2w_locomotion.mdp as mdp
+from isaaclab_experiments.go1_locomotion.mdp.actions import DelayedJointPositionActionCfg
 
 from .flat_env_cfg import Go2WFlatEnvCfg
 
 WHEEL_JOINT_NAMES = ["FR_foot_joint", "FL_foot_joint", "RR_foot_joint", "RL_foot_joint"]
 WHEEL_BODY_NAMES = ["FR_foot", "FL_foot", "RR_foot", "RL_foot"]
+
+#: Longest action delay, in seconds.
+ACTION_DELAY = 0.02
+
+#: Leg rotor inertia ranges (kg m^2), +-50 % around the MuJoCo model values.
+HIP_THIGH_ARMATURE_RANGE = (0.003, 0.009)
+CALF_ARMATURE_RANGE = (0.007, 0.021)
 
 
 @configclass
@@ -167,6 +175,11 @@ class Go2WFlatRollEnvCfg(Go2WFlatEnvCfg):
         # post init of parent (rough -> flat -> IL4OP flat)
         super().__post_init__()
 
+        # 2.5 ms physics step, policy still at 50 Hz
+        self.sim.dt = 0.0025
+        self.decimation = 8
+        self.sim.render_interval = self.decimation
+        self.scene.contact_forces.update_period = self.sim.dt
         self.sim.enable_scene_query_support = False
 
         # ------------------------------Commands------------------------------
@@ -179,6 +192,49 @@ class Go2WFlatRollEnvCfg(Go2WFlatEnvCfg):
         # the base configuration removes the linear velocity from the policy; restore it
         self.observations.policy.base_lin_vel = ObsTerm(
             func=mdp.base_lin_vel, noise=Unoise(n_min=-0.1, n_max=0.1), clip=(-100.0, 100.0), scale=2.0
+        )
+
+        # ------------------------------Actions------------------------------
+        # delayed actions, same term names and scales as the base task
+        self.actions.joint_pos = DelayedJointPositionActionCfg(
+            asset_name="robot",
+            joint_names=self.actions.joint_pos.joint_names,
+            preserve_order=True,
+            scale=self.actions.joint_pos.scale,
+            use_default_offset=True,
+            clip=self.actions.joint_pos.clip,
+            max_delay=round(ACTION_DELAY / self.sim.dt),
+        )
+        self.actions.joint_vel = mdp.DelayedJointVelocityActionCfg(
+            asset_name="robot",
+            joint_names=self.actions.joint_vel.joint_names,
+            preserve_order=True,
+            scale=self.actions.joint_vel.scale,
+            use_default_offset=True,
+            clip=self.actions.joint_vel.clip,
+        )
+
+        # ------------------------------Events------------------------------
+        # rotor inertia, which the MuJoCo model has and the URDF does not
+        self.events.randomize_hip_thigh_armature = EventTerm(
+            func=mdp.randomize_joint_parameters,
+            mode="startup",
+            params={
+                "asset_cfg": SceneEntityCfg("robot", joint_names=".*_(hip|thigh)_joint"),
+                "armature_distribution_params": HIP_THIGH_ARMATURE_RANGE,
+                "operation": "abs",
+                "distribution": "uniform",
+            },
+        )
+        self.events.randomize_calf_armature = EventTerm(
+            func=mdp.randomize_joint_parameters,
+            mode="startup",
+            params={
+                "asset_cfg": SceneEntityCfg("robot", joint_names=".*_calf_joint"),
+                "armature_distribution_params": CALF_ARMATURE_RANGE,
+                "operation": "abs",
+                "distribution": "uniform",
+            },
         )
 
         # ------------------------------Rewards------------------------------
@@ -258,23 +314,9 @@ class Go2WFlatRollEnvCfg(Go2WFlatEnvCfg):
             },
         )
 
-        # stop the standstill drift (mean of the wheel actions) and yaw (right-left difference)
-        self.rewards.wheel_mean_still = RewTerm(
-            func=mdp.wheel_mean_still_penalty,
-            weight=-1.0,
-            params={
-                "command_name": "base_velocity",
-                "command_threshold": self.rewards.stand_still_roll.params["command_threshold"],
-            },
-        )
-        self.rewards.wheel_turn_still = RewTerm(
-            func=mdp.wheel_turn_still_penalty,
-            weight=-1.0,
-            params={
-                "command_name": "base_velocity",
-                "command_threshold": self.rewards.stand_still_roll.params["command_threshold"],
-            },
-        )
+        # the energy of the wheels costs as much as the energy of the legs
+        self.rewards.joint_power.params["asset_cfg"].joint_names = self.joint_names
+        self.rewards.joint_torques_wheel_l2.weight = self.rewards.joint_torques_l2.weight
 
         self.rewards.joint_pos_penalty.weight = -0.05
         self.rewards.joint_acc_wheel_l2.weight = 0
