@@ -17,6 +17,7 @@ from robot_lab.tasks.manager_based.locomotion.velocity.config.wheeled.unitree_go
 from robot_lab.tasks.manager_based.locomotion.velocity.velocity_env_cfg import CommandsCfg
 
 import isaaclab_experiments.go2w_locomotion.mdp as mdp
+from isaaclab_experiments.b2_locomotion.mdp.commands import SlowVelocityCommandCfg
 from isaaclab_experiments.go1_locomotion.mdp.actions import DelayedJointPositionActionCfg
 
 from .flat_env_cfg import Go2WFlatEnvCfg
@@ -183,6 +184,21 @@ class Go2WFlatRollEnvCfg(Go2WFlatEnvCfg):
         self.sim.enable_scene_query_support = False
 
         # ------------------------------Commands------------------------------
+        # mixed: half heading-controlled yaw rate, half held (joystick-like); 20% get slow walk and/or slow turn
+        base = self.commands.base_velocity
+        self.commands.base_velocity = SlowVelocityCommandCfg(
+            asset_name=base.asset_name,
+            resampling_time_range=base.resampling_time_range,
+            rel_standing_envs=base.rel_standing_envs,
+            rel_heading_envs=0.5,
+            heading_command=base.heading_command,
+            heading_control_stiffness=base.heading_control_stiffness,
+            debug_vis=base.debug_vis,
+            ranges=base.ranges,
+            rel_slow_envs=0.2,
+            slow_lin_vel=(0.1, 0.4),
+            slow_ang_vel=(0.1, 0.5),
+        )
         self.commands.base_velocity.ranges.lin_vel_x = (-1.5, 1.5)
         self.commands.base_velocity.ranges.lin_vel_y = (-1.0, 1.0)
         self.commands.base_velocity.ranges.ang_vel_z = (-1.0, 1.0)
@@ -238,6 +254,10 @@ class Go2WFlatRollEnvCfg(Go2WFlatEnvCfg):
         )
 
         # ------------------------------Rewards------------------------------
+        # sharper velocity tracking 
+        self.rewards.track_lin_vel_xy_exp.params["std"] = 0.35
+        self.rewards.track_ang_vel_z_exp.params["std"] = 0.35
+
         # track the commanded base height, measured from the terrain under the base
         self.rewards.base_height_l2 = RewTerm(
             func=mdp.base_height_penalty,
