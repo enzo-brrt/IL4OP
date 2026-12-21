@@ -252,6 +252,8 @@ class Go2WFlatRollEnvCfg(Go2WFlatEnvCfg):
                 "distribution": "uniform",
             },
         )
+        # no external force or torque on the base
+        self.events.randomize_apply_external_force_torque = None
 
         # ------------------------------Rewards------------------------------
         # sharper velocity tracking 
