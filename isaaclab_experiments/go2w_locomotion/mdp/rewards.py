@@ -261,3 +261,26 @@ def feet_distance_xy_penalty(
 
     reward = torch.sum(torch.square(stance_diff_x) + torch.square(stance_diff_y), dim=1)
     return reward * _upright_scale(env)
+
+
+def joint_torque_limit_penalty(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg, soft_ratio: float = 0.9) -> torch.Tensor:
+    """Penalize the joint torques above ``soft_ratio`` of the torque limit: the N m above it, summed over the joints.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    torque = torch.abs(asset.data.computed_torque[:, asset_cfg.joint_ids])
+    limit = asset.data.joint_effort_limits[:, asset_cfg.joint_ids]
+    return torch.sum(torch.clamp(torque - soft_ratio * limit, min=0.0), dim=1)
+
+
+def joint_power_still_penalty(
+    env: ManagerBasedRLEnv, command_name: str, command_threshold: float, asset_cfg: SceneEntityCfg
+) -> torch.Tensor:
+    """Penalize the mechanical power of the joints, sum of |qd * tau| in W, when the velocity command is very small.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    power = torch.sum(
+        torch.abs(asset.data.joint_vel[:, asset_cfg.joint_ids] * asset.data.applied_torque[:, asset_cfg.joint_ids]),
+        dim=1,
+    )
+    power *= torch.norm(env.command_manager.get_command(command_name), dim=1) < command_threshold
+    return power * _upright_scale(env)

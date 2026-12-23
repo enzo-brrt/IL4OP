@@ -254,6 +254,8 @@ class Go2WFlatRollEnvCfg(Go2WFlatEnvCfg):
         )
         # no external force or torque on the base
         self.events.randomize_apply_external_force_torque = None
+        # sliding friction up to 1.0
+        self.events.randomize_rigid_body_material.params["dynamic_friction_range"] = (0.3, 1.0)
 
         # ------------------------------Rewards------------------------------
         # sharper velocity tracking 
@@ -339,6 +341,24 @@ class Go2WFlatRollEnvCfg(Go2WFlatEnvCfg):
         # the energy of the wheels costs as much as the energy of the legs
         self.rewards.joint_power.params["asset_cfg"].joint_names = self.joint_names
         self.rewards.joint_torques_wheel_l2.weight = self.rewards.joint_torques_l2.weight
+
+        # keep the leg torques under 90 % of the motor limit
+        self.rewards.joint_torque_limit = RewTerm(
+            func=mdp.joint_torque_limit_penalty,
+            weight=-0.1,
+            params={"asset_cfg": SceneEntityCfg("robot", joint_names=self.leg_joint_names), "soft_ratio": 0.9},
+        )
+
+        # keep the legs and wheels quiet when no velocity is commanded (W)
+        self.rewards.joint_power_still = RewTerm(
+            func=mdp.joint_power_still_penalty,
+            weight=-0.02,
+            params={
+                "command_name": "base_velocity",
+                "command_threshold": self.rewards.stand_still_roll.params["command_threshold"],
+                "asset_cfg": SceneEntityCfg("robot", joint_names=self.joint_names),
+            },
+        )
 
         self.rewards.joint_pos_penalty.weight = -0.05
         self.rewards.joint_acc_wheel_l2.weight = 0
